@@ -291,5 +291,7 @@ export interface SearchResponse {
     combinationsChecked: number;
     tookMs: number;
     warnings: string[];
+    /** Paid lookups this search made (repeats served from the shared cache are free). */
+    usage?: { serpapi: number; firecrawl: number };
   };
 }

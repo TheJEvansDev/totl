@@ -8,7 +8,8 @@
 import { estimatedMinutes } from "../area";
 import { haversineKm } from "../data/airports";
 import type { StayOption } from "../types";
-import { TtlCache } from "../util";
+import { SharedCache } from "../util";
+import { track } from "../usage";
 import type { StayProvider, StayQuery } from "./types";
 
 const API = "https://serpapi.com/search.json";
@@ -32,7 +33,7 @@ interface GhResponse {
   error?: string;
 }
 
-const cache = new TtlCache<GhResponse>(CACHE_TTL_MS);
+const cache = new SharedCache<GhResponse>("google-hotels", CACHE_TTL_MS);
 
 /**
  * Hostels: Google lists them as hotels, but the price is often a bed in a
@@ -101,6 +102,7 @@ export function googleHotels(key: string): StayProvider {
         const url = new URL(API);
         for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
         url.searchParams.set("api_key", key);
+        track("serpapi", 1);
         const res = await fetch(url, { cache: "no-store" });
         const json = (await res.json().catch(() => ({}))) as GhResponse;
         if (json.error && /hasn't returned any results|no results/i.test(json.error)) return {};

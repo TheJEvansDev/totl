@@ -12,7 +12,8 @@ import { localToUtc } from "../dates";
 import type { Market } from "../markets";
 import { getRates } from "../rates";
 import type { FlightOption, LiveLeg, OneWayFlight } from "../types";
-import { TtlCache, mapLimit } from "../util";
+import { SharedCache, mapLimit } from "../util";
+import { track } from "../usage";
 import type { FlightProvider, LiveOneWayQuery, MarketQuote } from "./types";
 
 const API = "https://serpapi.com/search.json";
@@ -46,7 +47,7 @@ export interface SerpResponse {
   error?: string;
 }
 
-const cache = new TtlCache<SerpResponse>(CACHE_TTL_MS);
+const cache = new SharedCache<SerpResponse>("serpapi-flights", CACHE_TTL_MS);
 
 export async function lookup(key: string, params: Record<string, string>): Promise<SerpResponse> {
   const cacheKey = JSON.stringify(params);
@@ -55,6 +56,7 @@ export async function lookup(key: string, params: Record<string, string>): Promi
     url.searchParams.set("engine", "google_flights");
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
     url.searchParams.set("api_key", key);
+    track("serpapi", 1);
     const res = await fetch(url, { cache: "no-store" });
     const body = (await res.json().catch(() => ({}))) as SerpResponse;
     // "No results" comes back as an error message; it's just an empty answer.

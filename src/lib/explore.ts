@@ -7,7 +7,8 @@
 
 import { getAirport, getDestination, popularDestinations } from "./data/places";
 import { addDays, todayUK } from "./dates";
-import { TtlCache } from "./util";
+import { SharedCache } from "./util";
+import { track } from "./usage";
 
 export interface ExplorePlace {
   /** Airport code to search (resolves to the city in the engine). */
@@ -49,7 +50,7 @@ interface GteDestination {
   airline?: string;
 }
 
-const cache = new TtlCache<ExplorePlace[]>(60 * 60_000);
+const cache = new SharedCache<ExplorePlace[]>("explore", 60 * 60_000);
 
 export function toPlace(d: GteDestination): ExplorePlace | null {
   const lat = d.gps_coordinates?.latitude;
@@ -86,6 +87,7 @@ export function explore(key: string, q: ExploreQuery): Promise<ExplorePlace[]> {
     const url = new URL("https://serpapi.com/search.json");
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
     url.searchParams.set("api_key", key);
+    track("serpapi", 1);
     const res = await fetch(url, { cache: "no-store" });
     const body = (await res.json().catch(() => ({}))) as { destinations?: GteDestination[]; error?: string };
     if (body.error && /hasn't returned any results|no results/i.test(body.error)) return [];

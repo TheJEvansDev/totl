@@ -7,7 +7,8 @@
 import { estimatedMinutes } from "../area";
 import { haversineKm } from "../data/airports";
 import type { StayOption } from "../types";
-import { TtlCache } from "../util";
+import { SharedCache } from "../util";
+import { track } from "../usage";
 import { HOSTEL } from "./googlehotels";
 import type { StayProvider, StayQuery } from "./types";
 import { roomsNeeded } from "./types";
@@ -30,7 +31,7 @@ export interface BookingResult {
 const HOSTEL_TYPE = 203;
 const APARTMENT_TYPES = new Set([201, 213, 220]);
 
-const cache = new TtlCache<BookingResult[]>(30 * 60_000);
+const cache = new SharedCache<BookingResult[]>("booking", 30 * 60_000);
 
 export function bookingToStay(r: BookingResult, centre: { lat: number; lon: number }, q: StayQuery): StayOption | null {
   if (!r.name || !r.hotel_id || r.is_sold_out || r.price?.currency !== "GBP" || !r.price.amount) return null;
@@ -79,6 +80,7 @@ async function bookingSearch(key: string, q: StayQuery): Promise<BookingResult[]
     filters: filters.join(";"),
   };
   return cache.get(JSON.stringify(options), async () => {
+    track("firecrawl", 5);
     const res = await fetch("https://api.firecrawl.dev/v2/scrape", {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${key}` },

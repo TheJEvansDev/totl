@@ -341,6 +341,7 @@ test("booking buttons send budget airlines direct and compare full-service ones"
   assert.equal(url.searchParams.get("originIata"), "MAN");
   assert.equal(url.searchParams.get("dateIn"), "2027-03-15");
   assert.equal(url.searchParams.get("children"), "1");
+  assert.equal(fr.length, 1, "budget airline with a pre-filled link: book direct only");
   const oneWay = new URL(bookingOptions("U2", { ...q, ret: "" }, "x", "r")[0].url);
   assert.equal(oneWay.searchParams.get("isOneWay"), "on");
   const ba = bookingOptions("BA", q, "https://compare.example", "r");
@@ -748,4 +749,25 @@ test("flights-only view drops the stay and keeps every flight cost", async () =>
   assert.equal(f.stay.source, "none");
   assert.equal(f.stayAlternatives.length, 0);
   assert.ok(f.flightsOnly);
+});
+
+test("usage counts paid calls once; repeats come from the cache", async () => {
+  const { withUsage } = await import("../usage");
+  const { serpapiFlights } = await import("../providers/serpapi");
+  const realFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls++;
+    return new Response(JSON.stringify({ best_flights: [], other_flights: [] }));
+  }) as typeof fetch;
+  try {
+    const q = { direction: "out" as const, airports: [getAirport("BRS")!], destinations: [getDestination("BCN")!], dates: ["2027-03-03"], adults: 1, children: 0 };
+    const first = await withUsage(() => serpapiFlights("k").searchOneWayDates!(q));
+    const again = await withUsage(() => serpapiFlights("k").searchOneWayDates!(q));
+    assert.equal(first.usage.serpapi, 1);
+    assert.equal(again.usage.serpapi, 0);
+    assert.equal(calls, 1);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });

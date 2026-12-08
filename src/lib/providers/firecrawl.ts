@@ -14,12 +14,14 @@ import type { Airport } from "../data/airports";
 import { destinationAirports, getAirport } from "../data/places";
 import { addDays, daysBetween, localToUtc, todayUK } from "../dates";
 import type { OneWayFlight } from "../types";
-import { TtlCache, mapLimit } from "../util";
+import { SharedCache, mapLimit } from "../util";
+import { track } from "../usage";
 import type { FlightProvider, LiveOneWayQuery } from "./types";
 
 const API = "https://api.firecrawl.dev/v2/scrape";
 
 async function alexandria<T>(key: string, provider: string, capability: string, options: Record<string, unknown>): Promise<T> {
+  track("firecrawl", 5);
   const res = await fetch(API, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
@@ -46,22 +48,21 @@ interface CalendarData {
 }
 
 /** Indicative prices barely move within a few hours, and every call costs. */
-const calendarCache = new TtlCache<Map<string, number>>(6 * 3_600_000);
+const calendarCache = new SharedCache<CalendarData>("calendar", 6 * 3_600_000);
 
 /** Cheapest indicative one-way fare per departure date (GBP), from Skyscanner. */
 export function priceCalendar(key: string, origin: string, destination: string, until: string): Promise<Map<string, number>> {
   const maxDays = Math.min(366, Math.max(1, daysBetween(todayUK(), until) + 1));
-  return calendarCache.get(`${origin}>${destination}|${maxDays}`, async () => {
-    const data = await alexandria<CalendarData>(key, "skyscanner-net", "flights/price_calendar", {
+  return calendarCache.get(`${origin}>${destination}|${maxDays}`, () =>
+    alexandria<CalendarData>(key, "skyscanner-net", "flights/price_calendar", {
       origin,
       destination,
       currency: "GBP",
       market: "UK",
       locale: "en-GB",
       max_days: maxDays,
-    });
-    return parseCalendar(data);
-  });
+    }),
+  ).then(parseCalendar);
 }
 
 export function parseCalendar(data: CalendarData): Map<string, number> {
@@ -112,7 +113,7 @@ interface GfData {
   search_url?: string;
 }
 
-const flightCache = new TtlCache<GfData>(20 * 60_000);
+const flightCache = new SharedCache<GfData>("fc-google-flights", 20 * 60_000);
 
 /** "2026-11-30T07:15:00" (local time at the airport) to ISO UTC. */
 function toUtc(local: string | undefined, airport: string | undefined): string | null {

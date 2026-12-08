@@ -164,5 +164,8 @@ export function bookingOptions(
     primary: false,
     sponsored: false,
   };
+  // Budget airlines with a pre-filled link: straight to the airline, nothing
+  // else. Sending people to a comparison site there only adds fees.
+  if (site.budget && site.search) return [{ ...direct, primary: true }];
   return site.budget ? [{ ...direct, primary: true }, compare] : [{ ...compare, primary: true }, direct];
 }

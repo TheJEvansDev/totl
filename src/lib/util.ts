@@ -68,3 +68,27 @@ export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) =>
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
   return results;
 }
+
+/**
+ * A cache shared by every visitor and server copy: in memory first, then
+ * Next's data cache (on Vercel, shared across all instances). Paid lookups
+ * go through this so the same route and date is only paid for once while
+ * it's fresh. Values must be plain JSON. Outside Next (tests) it's memory only.
+ */
+export class SharedCache<T> {
+  private mem: TtlCache<T>;
+  constructor(
+    private namespace: string,
+    private ttlMs: number,
+  ) {
+    this.mem = new TtlCache<T>(ttlMs);
+  }
+
+  get(key: string, load: () => Promise<T>): Promise<T> {
+    return this.mem.get(key, async () => {
+      if (!process.env.NEXT_RUNTIME) return load();
+      const { unstable_cache } = await import("next/cache");
+      return unstable_cache(load, [this.namespace, key], { revalidate: Math.max(60, Math.round(this.ttlMs / 1000)) })();
+    });
+  }
+}

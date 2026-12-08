@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getAirport } from "@/lib/data/places";
 import { type TripLength, explore, sampleExplore } from "@/lib/explore";
 import { createLimiter } from "@/lib/ratelimit";
+import { withUsage } from "@/lib/usage";
 
 // Cheapest flights from one airport to places worldwide, for the globe.
 //   /api/explore?from=BRS&length=weekend|week&month=0..12
@@ -19,7 +20,8 @@ export async function GET(req: Request) {
   const month = Number.isInteger(m) && m >= 0 && m <= 12 ? m : 0;
   const key = process.env.SERPAPI_KEY?.trim();
   try {
-    const places = key ? await explore(key, { from, length, month }) : sampleExplore({ from, length, month });
+    const { result: places, usage } = await withUsage(async () => (key ? explore(key, { from, length, month }) : sampleExplore({ from, length, month })));
+    console.log(JSON.stringify({ event: "explore", from, places: places.length, ...usage }));
     return NextResponse.json({ sample: !key, places });
   } catch (err) {
     console.error("explore failed", err);

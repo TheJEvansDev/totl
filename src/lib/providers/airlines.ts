@@ -12,7 +12,8 @@ import { AIRLINE_SITES } from "../airlineSites";
 import { destinationAirports, getAirport } from "../data/places";
 import { localToUtc } from "../dates";
 import type { OneWayFlight } from "../types";
-import { TtlCache, mapLimit } from "../util";
+import { SharedCache, mapLimit } from "../util";
+import { track } from "../usage";
 import type { LiveOneWayQuery } from "./types";
 
 /** Airports easyJet flies from or to (UK and its main European network). */
@@ -29,10 +30,11 @@ const EASYJET = new Set(
 );
 
 /** Returning to the same results within this time doesn't spend another credit. */
-const cache = new TtlCache<EasyjetFare[]>(30 * 60_000);
+const cache = new SharedCache<EasyjetFare[]>("easyjet", 30 * 60_000);
 
 /** Fetch a URL's raw body (here JSON) through Firecrawl. 1 credit. */
 async function scrapeRaw(key: string, url: string): Promise<string> {
+  track("firecrawl", 1);
   const res = await fetch("https://api.firecrawl.dev/v2/scrape", {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
