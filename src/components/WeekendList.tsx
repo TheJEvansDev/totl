@@ -40,7 +40,7 @@ export function WeekendList({ trips, sundays, onOpen }: { trips: Trip[]; sundays
               <span>
                 <b>{label}</b>
                 <br />
-                <span className="meta">Nothing found for the times you chose</span>
+                <span className="meta">No flights found at the times you chose</span>
               </span>
             </li>
           );

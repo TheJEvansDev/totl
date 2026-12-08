@@ -800,3 +800,22 @@ test("weekend planner: right dates, after-work Friday and Sunday-evening rules",
     assert.ok(localHour(f.retDepart, getDestination(t.destination)!.tz) >= 16, `home flight after 4pm: ${f.retDepart}`);
   }
 });
+
+test("anywhere budgets: flights-only budgets count flights, and over-budget results still show", async () => {
+  const { flightCost } = await import("../customise");
+  const weekends = { mode: "weekends", weeks: 4, leave: ["fri-evening", "sat"], back: ["sun"] };
+  const flightsBudget = parseRequest(request({ groups: [{ homeAirport: "BRS", nearbyHours: 0, adults: 1 }], destination: { mode: "anywhere", maxPerPerson: 100, budgetCovers: "flights" }, dates: weekends }));
+  assert.ok(flightsBudget.ok);
+  const res = await runSearch(flightsBudget.value, providers);
+  assert.ok(res.trips.length > 0);
+  // Either everything is within £100 of flights, or it says so and shows the cheapest anyway.
+  const within = res.trips.every((t) => flightCost(t) / t.people <= 100);
+  assert.ok(within || res.meta.warnings.some((w) => /Nothing under/.test(w)));
+
+  // An impossible all-in budget: a clear note and the cheapest trips, not a blank page.
+  const tiny = parseRequest(request({ destination: { mode: "anywhere", maxPerPerson: 5 }, dates: weekends }));
+  assert.ok(tiny.ok);
+  const none = await runSearch(tiny.value, providers);
+  assert.ok(none.trips.length > 0, "still shows the cheapest trips");
+  assert.match(none.meta.warnings.join(" "), /Nothing under .* for flights and a place to stay/);
+});

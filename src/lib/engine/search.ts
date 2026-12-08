@@ -36,6 +36,7 @@ import { mapLimit } from "../util";
 import { access, arrivalTransfer, assessFlight, assessStay, bagCost, groundCost, stayTransportCost } from "./costs";
 import type { DatePlan } from "./request";
 import { marketByCode, marketsToCheck } from "../markets";
+import { flightCost } from "../customise";
 import { getRates } from "../rates";
 import { AIRPORTS_PER_LOOKUP, lookupsFor } from "../providers/serpapi";
 import type { DateRadar } from "../providers/firecrawl";
@@ -573,12 +574,19 @@ export async function runSearch(
   // 4. Budget filter for "anywhere" searches.
   if (req.destination.mode === "anywhere") {
     const max = req.destination.maxPerPerson;
-    const within = trips.filter((t) => t.perPerson <= max);
-    if (within.length === 0) {
-      const cheapest = Math.min(...trips.map((t) => t.perPerson));
-      warnings.push(`Nothing under {£${max}} per person. The cheapest trip found is {£${cheapest}} per person.`);
+    const flightsOnly = req.destination.budgetCovers === "flights" || req.stay.type === "none";
+    // The budget is per person, for flights (with bags and airport travel) or the whole trip.
+    const pp = (t: Trip) => Math.round((flightsOnly ? flightCost(t) : t.total) / t.people);
+    const within = trips.filter((t) => pp(t) <= max);
+    if (within.length > 0) trips = within;
+    else if (trips.length > 0) {
+      // Nothing in budget: still show the cheapest, clearly over budget, rather than a blank page.
+      const cheapest = Math.min(...trips.map(pp));
+      warnings.push(
+        `Nothing under {£${max}} per person${flightsOnly ? " for flights" : " for flights and a place to stay"}. These are the cheapest we found, from {£${cheapest}} per person.${flightsOnly ? "" : " Just need flights? Choose \"Flights only\" for the budget."}`,
+      );
+      trips = [...trips].sort((a, b) => pp(a) - pp(b)).slice(0, 40);
     }
-    trips = within;
   }
 
   await checkBookingCountries(trips, req, providers.flights, warnings);

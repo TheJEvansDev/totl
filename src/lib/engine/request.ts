@@ -55,7 +55,11 @@ export function parseRequest(raw: unknown): Parsed<SearchRequest> {
   const d = (r.destination ?? {}) as Record<string, unknown>;
   let destination: SearchRequest["destination"];
   if (d.mode === "anywhere") {
-    destination = { mode: "anywhere", maxPerPerson: num(d.maxPerPerson, 1, 50000, 300) };
+    destination = {
+      mode: "anywhere",
+      maxPerPerson: num(d.maxPerPerson, 1, 50000, 300),
+      budgetCovers: d.budgetCovers === "flights" ? "flights" : "trip",
+    };
   } else {
     const cities = Array.isArray(d.cities)
       ? [...new Set(d.cities.map((c) => getDestination(String(c))?.code).filter((c): c is string => !!c))]

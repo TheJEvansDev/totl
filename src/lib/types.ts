@@ -29,7 +29,12 @@ export interface TravellerGroup {
 
 export type DestinationQuery =
   | { mode: "cities"; cities: string[] }
-  | { mode: "anywhere"; maxPerPerson: number };
+  | {
+      mode: "anywhere";
+      maxPerPerson: number;
+      /** What the budget is for: flights (with bags and airport travel) or the whole trip. Default "trip". */
+      budgetCovers?: "trip" | "flights";
+    };
 
 export type DateQuery =
   | { mode: "fixed"; depart: string; return: string }

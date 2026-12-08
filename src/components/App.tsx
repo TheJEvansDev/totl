@@ -99,6 +99,8 @@ export function App({ aiEnabled }: { aiEnabled: boolean }) {
       setLastReq(r);
       setShown(15);
       setTab(r.dates.mode === "weekends" ? "weekends" : "trips");
+      // A flights-only budget means they want to see flight prices first.
+      setScope(r.destination.mode === "anywhere" && r.destination.budgetCovers === "flights" ? "flights" : "trip");
       // "I'm feeling lucky": open the single best trip straight away.
       const best = [...(body as SearchResponse).trips].sort((a, b) => a.smartScore - b.smartScore)[0];
       if (lucky && best) setOpenTrip(best.id);

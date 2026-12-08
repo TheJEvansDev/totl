@@ -237,6 +237,7 @@ export function SearchForm({
   }
 
   const cities = value.destination.mode === "cities" ? value.destination.cities : [];
+  const anywhere = value.destination.mode === "anywhere" ? value.destination : { mode: "anywhere" as const, maxPerPerson: 300 };
   const windowTooLong = d.mode === "window" && daysBetween(d.from, d.to) > 45;
   const departAirports = [g.homeAirport, ...g.extraAirports].filter(Boolean);
 
@@ -261,7 +262,7 @@ export function SearchForm({
       : "Not chosen yet",
     returnChoice === "best" ? "Best option, any of your airports" : returnChoice === "same" ? "The airport you fly out of" : g.returnTo ? `Into ${airportName(g.returnTo)}` : "Not chosen yet",
     value.destination.mode === "anywhere"
-      ? `Anywhere up to ${cur} ${fromGbp(value.destination.maxPerPerson).toLocaleString("en-GB")} per person`
+      ? `Anywhere up to ${cur} ${fromGbp(value.destination.maxPerPerson).toLocaleString("en-GB")} per person, ${value.destination.budgetCovers === "flights" ? "flights only" : "flights + stay"}`
       : cities.length
         ? cities.map(cityName).join(", ")
         : "Not chosen yet",
@@ -415,17 +416,26 @@ export function SearchForm({
           />
         )}
         {value.destination.mode === "anywhere" ? (
-          <label className="field budget">
-            <span>Most you&apos;d spend per person, all in</span>
-            <span className="input-prefix">
-              <span aria-hidden="true">{cur}</span>
-              <BudgetInput
-                key={cur}
-                gbp={value.destination.maxPerPerson}
-                onChange={(gbp) => onChange({ ...value, destination: { mode: "anywhere", maxPerPerson: gbp } })}
-              />
-            </span>
-          </label>
+          <>
+            <span className="sub-label">Budget covers</span>
+            <Seg
+              label="Budget covers"
+              value={value.destination.budgetCovers ?? "trip"}
+              options={[["flights", "Flights only"], ["trip", "Flights + stay"]]}
+              onChange={(budgetCovers) => onChange({ ...value, destination: { ...anywhere, budgetCovers } })}
+            />
+            <label className="field budget">
+              <span>
+                {(value.destination.budgetCovers ?? "trip") === "flights"
+                  ? "Most you'd spend per person on flights (with bags and getting to the airport)"
+                  : "Most you'd spend per person, all in (flights and somewhere to stay)"}
+              </span>
+              <span className="input-prefix">
+                <span aria-hidden="true">{cur}</span>
+                <BudgetInput key={cur} gbp={value.destination.maxPerPerson} onChange={(gbp) => onChange({ ...value, destination: { ...anywhere, maxPerPerson: gbp } })} />
+              </span>
+            </label>
+          </>
         ) : (
           <>
             {cities.length > 0 && (
