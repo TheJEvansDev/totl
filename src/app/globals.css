@@ -500,3 +500,29 @@ html { transition: background-color 0.25s ease; }
   flex: 0 0 auto; min-width: 64px; display: grid; justify-items: center; gap: 2px; padding: 8px 6px;
   border-radius: var(--radius-sm); background: var(--surface-2); font-size: 15px;
 }
+
+/* Weekend planner */
+.weekend-picker { display: grid; gap: 12px; }
+.choice-group { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; }
+.choice-group legend { font-weight: 600; font-size: 15px; margin-bottom: 6px; }
+.choice {
+  display: flex; gap: 10px; align-items: center; min-height: 44px; padding: 8px 12px;
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); cursor: pointer;
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+.choice:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.choice:active { transform: scale(0.985); }
+.choice input { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
+.weekend-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.weekend-row {
+  width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left;
+  padding: 12px 14px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  font: inherit; cursor: pointer; box-shadow: var(--shadow); transition: transform 0.12s ease;
+}
+.weekend-row:active { transform: scale(0.99); }
+.weekend-best { border-color: var(--good); }
+.weekend-empty { cursor: default; box-shadow: none; opacity: 0.7; }
+.weekend-price { display: grid; justify-items: end; flex: none; }
+.weekend-price b { font-size: 1.25rem; letter-spacing: -0.02em; }
+.weekend-price .tag { margin-top: 4px; }
+@media (prefers-reduced-motion: reduce) { .choice:active, .weekend-row:active { transform: none; } }

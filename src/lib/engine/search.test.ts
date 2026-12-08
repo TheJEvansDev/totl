@@ -771,3 +771,32 @@ test("usage counts paid calls once; repeats come from the cache", async () => {
     globalThis.fetch = realFetch;
   }
 });
+
+test("weekend planner: right dates, after-work Friday and Sunday-evening rules", async () => {
+  const { dayOfWeek } = await import("../dates");
+  const plan = expandDates({ mode: "weekends", weeks: 4, leave: ["fri-evening", "thu-evening"], back: ["sun-evening", "mon"] });
+  assert.ok(plan.weekends);
+  for (const p of plan.pairs) {
+    assert.ok([4, 5].includes(dayOfWeek(p.depart)), `leaves Thu or Fri: ${p.depart}`);
+    assert.ok([0, 1].includes(dayOfWeek(p.return)), `back Sun or Mon: ${p.return}`);
+  }
+  for (const d of Object.keys(plan.departAfter!)) assert.equal(plan.departAfter![d], 17);
+  for (const d of Object.keys(plan.returnAfter!)) assert.equal(dayOfWeek(d), 0, "only Sunday has an hour rule; Monday is any time");
+  // "Friday any time" beats "Friday after work".
+  const loose = expandDates({ mode: "weekends", weeks: 2, leave: ["fri-evening", "fri"], back: ["sun"] });
+  assert.equal(Object.keys(loose.departAfter!).length, 0);
+  // Validation.
+  assert.equal(parseRequest(request({ dates: { mode: "weekends", weeks: 4, leave: [], back: ["sun"] } })).ok, false);
+
+  // Engine: every trip respects the hours.
+  const parsed = parseRequest(request({ groups: [{ homeAirport: "MAN", nearbyHours: 0, adults: 1 }], dates: { mode: "weekends", weeks: 4, leave: ["fri-evening"], back: ["sun-evening"] } }));
+  assert.ok(parsed.ok);
+  const res = await runSearch(parsed.value, providers);
+  assert.ok(res.trips.length > 0, "found weekend trips");
+  for (const t of res.trips) {
+    const f = t.legs[0].flight;
+    assert.equal(dayOfWeek(t.depart), 5);
+    assert.ok(localHour(f.outDepart, getAirport(f.origin)!.tz) >= 17, `leaves after 5pm: ${f.outDepart}`);
+    assert.ok(localHour(f.retDepart, getDestination(t.destination)!.tz) >= 16, `home flight after 4pm: ${f.retDepart}`);
+  }
+});

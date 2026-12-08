@@ -375,6 +375,7 @@ export async function runSearch(
       for (const f of flights) {
         if (!wantedPairs.has(`${f.departDate}|${f.returnDate}`)) continue;
         if (group.returnTo && f.returnAirport !== group.returnTo) continue;
+        if (!timesOk(plan, f)) continue;
         // Typical fares per destination, used to spot deals.
         if (gi === 0) routePrices.set(routeOf(f), [...(routePrices.get(routeOf(f)) ?? []), f.pricePerPerson]);
         const dest = getDestination(f.destination);
@@ -614,6 +615,19 @@ export async function runSearch(
   };
 }
 
+/** Whether a flight leaves late enough on a date with an hour rule (e.g. Friday from 17:00). */
+function hourOk(rules: Record<string, number> | undefined, date: string, departIso: string, tz: string | undefined): boolean {
+  const after = rules?.[date];
+  if (after === undefined || !tz) return true;
+  return localHour(departIso, tz) >= after;
+}
+
+/** Return trips: both the outbound and the flight home must suit the plan's hour rules. */
+function timesOk(plan: DatePlan, f: FlightOption): boolean {
+  const backTz = getAirport(f.destinationAirport)?.tz ?? getDestination(f.destination)?.tz;
+  return hourOk(plan.departAfter, f.departDate, f.outDepart, getAirport(f.origin)?.tz) && hourOk(plan.returnAfter, f.returnDate, f.retDepart, backTz);
+}
+
 /**
  * The same flight can come from Google and from the airline itself: keep it
  * once, at the lower price (the airline's own on a tie, for its direct link).
@@ -733,6 +747,11 @@ async function mixedAirportTrips(
         if (pairs.length < all) notes.push(`Checked the ${pairs.length} cheapest-looking of ${all} date combinations live, chosen using Skyscanner's price calendar.`);
       }
     }
+    if (plan.weekends && lookupsOf(pairs) > LIMITS.liveLookups) {
+      // Weekend planner without the calendar: check the soonest weekends that fit.
+      pairs = pickCheapPairs(pairs, new Map(), new Map(), lookupsOf, LIMITS.liveLookups);
+      if (pairs.length < all) notes.push(`Checked the soonest ${pairs.length} of ${all} weekend options live. Choose fewer weekends or ways to travel to check them all.`);
+    }
     const departs = [...new Set(pairs.map((p) => p[0]))].sort();
     const returns = [...new Set(pairs.map((p) => p[1]))].sort();
     const lookups = lookupsOf(pairs);
@@ -789,6 +808,9 @@ async function mixedAirportTrips(
     for (const arr of map.values()) arr.sort((a, b) => a.s - b.s).splice(3);
     return map;
   };
+  // "After work" and "Sunday evening" rules, before picking the best few per date.
+  outs = outs.filter((o) => hourOk(plan.departAfter, o.date, o.depart, getAirport(o.liveLeg?.from ?? o.from)?.tz));
+  backs = backs.filter((b) => hourOk(plan.returnAfter, b.date, b.depart, getAirport(b.liveLeg?.from ?? b.from)?.tz ?? getDestination(b.from)?.tz));
   const outMap = topByKey(outs, "out");
   const backMap = topByKey(backs, "back");
 

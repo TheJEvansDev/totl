@@ -74,6 +74,14 @@ The owner doesn't code: explain changes in plain British English, no em dashes.
 - Weather (`Weather.tsx`): Open-Meteo from the browser; forecast within 15
   days, otherwise the same dates over the last 3 years, labelled "typical".
   Free tier is non-commercial: needs their paid plan once the site earns money.
+- Weekend planner (intent "weekends", `DateQuery` mode "weekends"): next N
+  weekends; leave Thu evening / Fri after work / Fri / Sat, back Sun / Sun
+  evening / Mon. `weekendPlan()` builds pairs plus hour rules
+  (`departAfter`/`returnAfter`, local time); `timesOk`/`hourOk` enforce them.
+  "By weekend" tab (`WeekendList.tsx`). `src/lib/weekends.ts` is browser-safe.
+- Costs: paid lookups go through `SharedCache` (memory + Next data cache, shared
+  by all users) and are counted with `track()`/`withUsage()` (`src/lib/usage.ts`);
+  each search logs `{event:"search", serpapi, firecrawl}` in Vercel logs.
 - Customising a trip (`src/lib/customise.ts`): tapping an airport option or a
   stay alternative swaps it in without a new search. Relies on cost lines and
   penalties being tagged `kind: "flight" | "stay"`; keep tagging new ones.

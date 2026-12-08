@@ -12,6 +12,9 @@ import { Feedback } from "./Feedback";
 import { Heatmap } from "./Heatmap";
 import { flightsOnly } from "@/lib/customise";
 import { Explore } from "./Explore";
+import { WeekendList } from "./WeekendList";
+import { defaultWeekends, describeWeekends } from "./WeekendPicker";
+import { weekendSundays } from "@/lib/weekends";
 import { INTENT_LABEL, type Intent, IntentChooser } from "./IntentChooser";
 import { type PlanResult, PlanBox } from "./PlanBox";
 import { SearchForm, defaultRequest } from "./SearchForm";
@@ -23,13 +26,18 @@ const DestinationMap = dynamic(() => import("./DestinationMap").then((m) => m.De
   loading: () => <div className="map" />,
 });
 
-type Tab = "trips" | "calendar" | "map";
+type Tab = "weekends" | "trips" | "calendar" | "map";
 
 function describe(req: SearchRequest): string {
   const g = req.groups[0];
   const to = req.destination.mode === "anywhere" ? `Anywhere under ${money(req.destination.maxPerPerson)}` : req.destination.cities.map(destName).join(", ");
   const d = req.dates;
-  const when = d.mode === "window" ? `${shortDate(d.from)}–${shortDate(d.to)}, ${d.minNights}-${d.maxNights} nights` : `${shortDate(d.depart)}–${shortDate(d.return)}`;
+  const when =
+    d.mode === "weekends"
+      ? describeWeekends(d)
+      : d.mode === "window"
+        ? `${shortDate(d.from)}–${shortDate(d.to)}, ${d.minNights}-${d.maxNights} nights`
+        : `${shortDate(d.depart)}–${shortDate(d.return)}`;
   return `${g.homeAirport} → ${to} · ${when}`;
 }
 
@@ -90,7 +98,7 @@ export function App({ aiEnabled }: { aiEnabled: boolean }) {
       foldForm();
       setLastReq(r);
       setShown(15);
-      setTab("trips");
+      setTab(r.dates.mode === "weekends" ? "weekends" : "trips");
       // "I'm feeling lucky": open the single best trip straight away.
       const best = [...(body as SearchResponse).trips].sort((a, b) => a.smartScore - b.smartScore)[0];
       if (lucky && best) setOpenTrip(best.id);
@@ -184,6 +192,8 @@ export function App({ aiEnabled }: { aiEnabled: boolean }) {
     return [...first, ...rest];
   }, [res, sort, scope]);
 
+  // The weekends the last search covered, for the "By weekend" view.
+  const weekendSundaysShown = useMemo(() => (lastReq?.dates.mode === "weekends" ? weekendSundays(lastReq.dates.weeks) : null), [lastReq]);
   const dealCount = useMemo(() => res?.trips.filter((t) => t.deal).length ?? 0, [res]);
   const tripById = useMemo(() => new Map(res?.trips.map((t) => [t.id, scope === "flights" ? flightsOnly(t) : t]) ?? []), [res, scope]);
   const selected = openTrip ? tripById.get(openTrip) : undefined;
@@ -240,6 +250,9 @@ export function App({ aiEnabled }: { aiEnabled: boolean }) {
             setError("");
             if (i === "pick") setReq((r) => ({ ...r, destination: r.destination.mode === "cities" ? r.destination : { mode: "cities", cities: [] } }));
             if (i === "anywhere") setReq((r) => ({ ...r, destination: r.destination.mode === "anywhere" ? r.destination : { mode: "anywhere", maxPerPerson: 300 } }));
+            if (i === "weekends") setReq((r) => ({ ...r, dates: r.dates.mode === "weekends" ? r.dates : defaultWeekends() }));
+            // Leaving the weekend planner: back to ordinary dates.
+            if (i !== "weekends") setReq((r) => (r.dates.mode === "weekends" ? { ...r, dates: defaultRequest().dates } : r));
             setReviewing(false);
             setFormKey((k) => k + 1);
           }}
@@ -294,7 +307,7 @@ export function App({ aiEnabled }: { aiEnabled: boolean }) {
           }}
         />
       )}
-      {(intent === "pick" || intent === "anywhere") && (
+      {(intent === "pick" || intent === "anywhere" || intent === "weekends") && (
         <SearchForm
           key={formKey}
           reviewing={reviewing}
@@ -341,13 +354,13 @@ export function App({ aiEnabled }: { aiEnabled: boolean }) {
 
               <div className="row" style={{ justifyContent: "space-between" }}>
                 <div className="seg" role="tablist" aria-label="View">
-                  {(["trips", "calendar", ...(showMap ? ["map"] : [])] as Tab[]).map((t) => (
+                  {([...(weekendSundaysShown ? ["weekends"] : []), "trips", "calendar", ...(showMap ? ["map"] : [])] as Tab[]).map((t) => (
                     <button key={t} role="tab" aria-selected={tab === t} aria-pressed={tab === t} onClick={() => setTab(t)}>
-                      {t === "trips" ? "Trips" : t === "calendar" ? "Price calendar" : "Map"}
+                      {t === "weekends" ? "By weekend" : t === "trips" ? "Trips" : t === "calendar" ? "Price calendar" : "Map"}
                     </button>
                   ))}
                 </div>
-                {tab === "trips" && (
+                {(tab === "trips" || tab === "weekends") && (
                   <div className="seg" role="group" aria-label="Sort">
                     <button aria-pressed={sort === "smart"} onClick={() => setSort("smart")}>Best value</button>
                     <button aria-pressed={sort === "cheapest"} onClick={() => setSort("cheapest")}>Cheapest</button>
@@ -357,7 +370,7 @@ export function App({ aiEnabled }: { aiEnabled: boolean }) {
                   </div>
                 )}
               </div>
-              {tab === "trips" && (
+              {(tab === "trips" || tab === "weekends") && (
                 <div className="seg" role="group" aria-label="What to include">
                   <button aria-pressed={scope === "trip"} onClick={() => setScope("trip")}>Whole trip</button>
                   <button aria-pressed={scope === "flights"} onClick={() => setScope("flights")}>Flights only</button>
@@ -390,6 +403,7 @@ export function App({ aiEnabled }: { aiEnabled: boolean }) {
               <button type="button" className="btn" style={{ marginTop: 10 }} onClick={startOver}>Start a new search</button>
             </>
           )}
+          {tab === "weekends" && weekendSundaysShown && <WeekendList trips={trips} sundays={weekendSundaysShown} onOpen={setOpenTrip} />}
           {tab === "calendar" && res.heatmap && <Heatmap data={res.heatmap} onPick={setOpenTrip} />}
           {tab === "map" && showMap && (
             <>

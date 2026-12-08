@@ -56,6 +56,8 @@ export const PENALTIES = {
 export const LIMITS = {
   maxWindowDays: 45,
   maxNights: 21,
+  /** Weekend planner: how many weekends ahead it can look. */
+  maxWeekends: 12,
   maxDatePairs: 400,
   maxFlexDays: 3,
   maxAirportsPerGroup: 6,

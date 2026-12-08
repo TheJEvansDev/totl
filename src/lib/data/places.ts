@@ -26,8 +26,24 @@ export interface WorldAirport {
 
 const COUNTRIES = world.countries as Record<string, string>;
 
-function cleanCity(municipality: string, name: string): string {
-  return (municipality || name).split(/[,(]/)[0].trim();
+/**
+ * Airports whose official town isn't the city people fly there for (Kraków's
+ * airport is in Balice). Shown everywhere a place name appears.
+ */
+const CITY_OF: Record<string, string> = {
+  KRK: "Kraków", KTW: "Katowice", LYS: "Lyon", MRS: "Marseille", BSL: "Basel", MXP: "Milan", BGY: "Bergamo", VCE: "Venice",
+  TSF: "Treviso", OPO: "Porto", TFS: "Tenerife", TFN: "Tenerife", LPA: "Gran Canaria", ACE: "Lanzarote", FUE: "Fuerteventura",
+  DLM: "Dalaman", KEF: "Reykjavík", SKG: "Thessaloniki", HER: "Heraklion", PFO: "Paphos", LCA: "Larnaca", RHO: "Rhodes",
+  CFU: "Corfu", ZTH: "Zakynthos", BOD: "Bordeaux", NTE: "Nantes", TLS: "Toulouse", BIQ: "Biarritz", BIO: "Bilbao",
+  SVQ: "Seville", VLC: "Valencia", ALC: "Alicante", AGP: "Málaga", GRO: "Girona", REU: "Reus", PSA: "Pisa", NAP: "Naples",
+  CTA: "Catania", PMO: "Palermo", BRI: "Bari", BLQ: "Bologna", TRN: "Turin", GOA: "Genoa", SZG: "Salzburg", INN: "Innsbruck",
+  GDN: "Gdańsk", WRO: "Wrocław", POZ: "Poznań", BUD: "Budapest", PRG: "Prague", SOF: "Sofia", OTP: "Bucharest", TIA: "Tirana",
+  DBV: "Dubrovnik", SPU: "Split", ZAD: "Zadar", PUY: "Pula", TLL: "Tallinn", RIX: "Riga", VNO: "Vilnius", EIN: "Eindhoven",
+  RTM: "Rotterdam", CGN: "Cologne", DUS: "Düsseldorf", HAM: "Hamburg", MUC: "Munich", FRA: "Frankfurt", BER: "Berlin",
+};
+
+function cleanCity(municipality: string, name: string, code?: string): string {
+  return (code && CITY_OF[code]) || (municipality || name).split(/[,(]/)[0].trim();
 }
 
 function cleanName(name: string): string {
@@ -37,7 +53,7 @@ function cleanName(name: string): string {
 const WORLD: WorldAirport[] = (world.airports as Row[]).map((r) => ({
   code: r[0],
   name: cleanName(r[1]),
-  city: cleanCity(r[2], r[1]),
+  city: cleanCity(r[2], r[1], r[0]),
   countryCode: r[3],
   lat: r[4],
   lon: r[5],

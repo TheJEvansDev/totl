@@ -3,7 +3,8 @@
 import { LIMITS } from "../config/penalties";
 import { getAirport, getDestination, popularDestinations } from "../data/places";
 import { addDays, dayOfWeek, daysBetween, isValidDate, todayUK } from "../dates";
-import type { DateQuery, SearchRequest, TravellerGroup } from "../types";
+import { weekendSundays } from "../weekends";
+import type { BackOption, LeaveOption, DateQuery, SearchRequest, TravellerGroup } from "../types";
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -110,8 +111,21 @@ function parseDates(raw: unknown): Parsed<DateQuery> {
     const maxNights = int(d.maxNights, minNights, LIMITS.maxNights, Math.max(minNights, 4));
     return { ok: true, value: { mode: "window", from, to: d.to, minNights, maxNights, weekendsOnly: d.weekendsOnly === true } };
   }
+  if (d.mode === "weekends") {
+    const leave = (Array.isArray(d.leave) ? d.leave : []).filter((x): x is LeaveOption => (LEAVE as readonly string[]).includes(x));
+    const back = (Array.isArray(d.back) ? d.back : []).filter((x): x is BackOption => (BACK as readonly string[]).includes(x));
+    if (leave.length === 0 || back.length === 0) return { ok: false, error: "Choose when you'd like to leave and come back." };
+    return { ok: true, value: { mode: "weekends", weeks: int(d.weeks, 1, LIMITS.maxWeekends, 6), leave: [...new Set(leave)], back: [...new Set(back)] } };
+  }
   return { ok: false, error: "Choose your travel dates." };
 }
+
+const LEAVE = ["thu-evening", "fri-evening", "fri", "sat"] as const;
+const BACK = ["sun", "sun-evening", "mon"] as const;
+/** Days before Sunday each way of leaving sets off, and the earliest local departure hour (if any). */
+const LEAVE_DAY: Record<LeaveOption, [number, number | null]> = { "thu-evening": [-3, 17], "fri-evening": [-2, 17], fri: [-2, null], sat: [-1, null] };
+const BACK_DAY: Record<BackOption, [number, number | null]> = { sun: [0, null], "sun-evening": [0, 16], mon: [1, null] };
+
 
 export interface DatePlan {
   pairs: { depart: string; return: string }[];
@@ -119,12 +133,63 @@ export interface DatePlan {
   departTo: string;
   minNights: number;
   maxNights: number;
+  /** Earliest local departure hour on a date, e.g. Friday from 17:00 for "after work". */
+  departAfter?: Record<string, number>;
+  /** Earliest local departure hour for the flight home on a date. */
+  returnAfter?: Record<string, number>;
+  /** The weekend planner: if live checks run out, check the soonest weekends rather than fail. */
+  weekends?: boolean;
+}
+
+function weekendPlan(q: Extract<DateQuery, { mode: "weekends" }>, tomorrow: string): DatePlan {
+  const seen = new Set<string>();
+  const pairs: { depart: string; return: string }[] = [];
+  // An hour limit applies only if every chosen option for that day has one
+  // ("Friday any time" overrides "Friday after work").
+  const departAfter: Record<string, number> = {};
+  const returnAfter: Record<string, number> = {};
+  const loosen = (rules: Record<string, number>, date: string, hour: number | null, open: Set<string>) => {
+    if (hour === null) {
+      open.add(date);
+      delete rules[date];
+    } else if (!open.has(date)) rules[date] = Math.min(rules[date] ?? 24, hour);
+  };
+  const openOut = new Set<string>();
+  const openBack = new Set<string>();
+  for (const sunday of weekendSundays(q.weeks)) {
+    for (const l of q.leave) {
+      const depart = addDays(sunday, LEAVE_DAY[l][0]);
+      if (depart < tomorrow) continue;
+      loosen(departAfter, depart, LEAVE_DAY[l][1], openOut);
+      for (const b of q.back) {
+        const ret = addDays(sunday, BACK_DAY[b][0]);
+        loosen(returnAfter, ret, BACK_DAY[b][1], openBack);
+        const key = `${depart}|${ret}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        pairs.push({ depart, return: ret });
+      }
+    }
+  }
+  const departs = pairs.map((p) => p.depart).sort();
+  const nights = pairs.map((p) => daysBetween(p.depart, p.return));
+  return {
+    pairs,
+    departFrom: departs[0],
+    departTo: departs[departs.length - 1],
+    minNights: Math.min(...nights),
+    maxNights: Math.max(...nights),
+    departAfter,
+    returnAfter,
+    weekends: true,
+  };
 }
 
 /** Every (depart, return) pair the search should consider. */
 export function expandDates(q: DateQuery): DatePlan {
   const pairs: { depart: string; return: string }[] = [];
   const tomorrow = addDays(todayUK(), 1);
+  if (q.mode === "weekends") return weekendPlan(q, tomorrow);
   if (q.mode === "fixed") {
     pairs.push({ depart: q.depart, return: q.return });
   } else if (q.mode === "flexible") {
@@ -161,7 +226,7 @@ export function destinationList(req: SearchRequest) {
   if (req.destination.mode === "cities") return req.destination.cities.map((c) => getDestination(c)!).filter(Boolean);
   // "Anywhere": popular places within a sensible flying distance for the trip length.
   const d = req.dates;
-  const nights = d.mode === "window" ? d.maxNights : daysBetween(d.depart, d.return);
+  const nights = d.mode === "window" ? d.maxNights : d.mode === "weekends" ? 3 : daysBetween(d.depart, d.return);
   const maxKm = nights <= 4 ? 3500 : nights <= 8 ? 7000 : 12000;
   return popularDestinations(getAirport(req.groups[0].homeAirport)!, maxKm);
 }

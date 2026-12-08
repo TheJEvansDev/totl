@@ -7,6 +7,7 @@ import { type PlaceInfo, airportName, cityName, place, remember } from "@/lib/cl
 import { addDays, daysBetween, todayUK } from "@/lib/dates";
 import type { SearchRequest } from "@/lib/types";
 import { PlacePicker } from "./PlacePicker";
+import { WeekendPicker, describeWeekends } from "./WeekendPicker";
 
 export { defaultRequest } from "@/lib/defaults";
 
@@ -170,7 +171,7 @@ export function SearchForm({
   onChange: (r: SearchRequest) => void;
   onSubmit: (lucky?: boolean) => void;
   /** What they chose up front: a specific place or anywhere. Hides the switch between them. */
-  intent?: "pick" | "anywhere";
+  intent?: "pick" | "anywhere" | "weekends";
   busy: boolean;
   /** Start with every step folded up, e.g. for a shared link or a planned trip. */
   reviewing?: boolean;
@@ -215,8 +216,8 @@ export function SearchForm({
     );
   }
 
-  function setDateMode(mode: SearchRequest["dates"]["mode"]) {
-    if (mode === d.mode) return;
+  function setDateMode(mode: "fixed" | "flexible" | "window") {
+    if (mode === d.mode || d.mode === "weekends") return;
     if (mode === "window") onChange({ ...value, dates: { mode: "window", from: addDays(t, 14), to: addDays(t, 52), minNights: 2, maxNights: 3, weekendsOnly: false } });
     else {
       const depart = d.mode === "window" ? d.from : d.depart;
@@ -242,10 +243,11 @@ export function SearchForm({
   // Step-by-step: one section open at a time; finished ones fold into a summary.
   const STEPS = 6;
   const destinationOk = value.destination.mode === "anywhere" ? value.destination.maxPerPerson > 0 : cities.length > 0;
-  const valid = [!!g.homeAirport, returnChoice !== "specific" || !!g.returnTo, destinationOk, !windowTooLong, true, true];
+  const weekendsOk = d.mode !== "weekends" || (d.leave.length > 0 && d.back.length > 0);
+  const valid = [!!g.homeAirport, returnChoice !== "specific" || !!g.returnTo, destinationOk, !windowTooLong && weekendsOk, true, true];
   const [reached, setReached] = useState(() => (reviewing ? STEPS : g.homeAirport ? 2 : 0));
   const [active, setActive] = useState<number | null>(() => (reviewing ? null : g.homeAirport ? 2 : 0));
-  const canSearch = !!g.homeAirport && destinationOk && reached >= 3;
+  const canSearch = !!g.homeAirport && destinationOk && weekendsOk && reached >= 3;
 
   useEffect(() => {
     if (active === null) return;
@@ -263,7 +265,9 @@ export function SearchForm({
       : cities.length
         ? cities.map(cityName).join(", ")
         : "Not chosen yet",
-    d.mode === "window"
+    d.mode === "weekends"
+      ? describeWeekends(d)
+      : d.mode === "window"
       ? `Leaving ${shortDay(d.from)} to ${shortDay(d.to)}, ${d.minNights === d.maxNights ? d.minNights : `${d.minNights}-${d.maxNights}`} nights${d.weekendsOnly ? ", Thu-Sat only" : ""}`
       : `${shortDay(d.depart)} to ${shortDay(d.return)}${d.mode === "flexible" ? `, give or take ${d.flexDays} day${d.flexDays > 1 ? "s" : ""}` : ""}`,
     `${g.adults} adult${g.adults > 1 ? "s" : ""}${g.children ? `, ${g.children} child${g.children > 1 ? "ren" : ""}` : ""} · ${value.bags === "small" ? "small bag only" : value.bags === "cabin" ? "cabin bag" : "checked bag"}`,
@@ -400,7 +404,7 @@ export function SearchForm({
 
       {/* Where to */}
       <Step {...stepProps(2)} title={intent === "pick" ? "Where are you going?" : intent === "anywhere" ? "Your budget" : "Going to"}>
-        {!intent && (
+        {(!intent || intent === "weekends") && (
           <Seg
             label="Destination type"
             value={value.destination.mode}
@@ -444,6 +448,10 @@ export function SearchForm({
 
       {/* When */}
       <Step {...stepProps(3)} title="When">
+        {d.mode === "weekends" ? (
+          <WeekendPicker value={d} onChange={(dates) => onChange({ ...value, dates })} />
+        ) : (
+        <>
         <div className="chips">
           <button type="button" className="chip" onClick={() => preset("weekend")}>Weekend away</button>
           <button type="button" className="chip" onClick={() => preset("week")}>A week</button>
@@ -526,6 +534,8 @@ export function SearchForm({
             </>
           )}
         </div>
+              </>
+        )}
       </Step>
 
       {/* Who and stay */}

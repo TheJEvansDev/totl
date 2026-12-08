@@ -41,7 +41,19 @@ export type DateQuery =
       minNights: number;
       maxNights: number;
       weekendsOnly: boolean;
+    }
+  | {
+      /** The weekend planner: the next few weekends, in the ways they want to travel. */
+      mode: "weekends";
+      weeks: number;
+      leave: LeaveOption[];
+      back: BackOption[];
     };
+
+/** When they'd set off on a weekend away. "Evening" means departing from 5pm (after work). */
+export type LeaveOption = "thu-evening" | "fri-evening" | "fri" | "sat";
+/** When they'd come home. "sun-evening" means flying from 4pm to make the most of Sunday. */
+export type BackOption = "sun" | "sun-evening" | "mon";
 
 export interface StayPrefs {
   type: StayType;
