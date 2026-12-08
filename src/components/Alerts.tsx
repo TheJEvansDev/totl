@@ -76,6 +76,8 @@ export function Alerts({
   const [copied, setCopied] = useState(false);
   const t = todayUK();
   const [from, setFrom] = useState(home);
+  // Once they've chosen to change it, don't put their home airport back.
+  const [fromTouched, setFromTouched] = useState(false);
   const [places, setPlaces] = useState<string[]>([]);
   const [dateFrom, setDateFrom] = useState(addDays(t, 30));
   const [dateTo, setDateTo] = useState(addDays(t, 37));
@@ -103,8 +105,8 @@ export function Alerts({
   }, []);
 
   useEffect(() => {
-    if (!from && home) setFrom(home);
-  }, [home, from]);
+    if (!fromTouched && !from && home) setFrom(home);
+  }, [home, from, fromTouched]);
 
   async function create() {
     setSaving(true);
@@ -155,11 +157,11 @@ export function Alerts({
       <div className="card alerts-form">
         <p style={{ marginTop: 0 }}>Tell us when you&apos;re off and where you&apos;d like to go. We check prices every morning and show the cheapest dates here.</p>
         {!from ? (
-          <PlacePicker label="Flying from" placeholder="e.g. Bristol or BRS" onPick={(p: PlaceInfo) => setFrom(p.code)} />
+          <PlacePicker label="Flying from" placeholder="e.g. Bristol or BRS" autoFocus={fromTouched} onPick={(p: PlaceInfo) => setFrom(p.code)} />
         ) : (
           <p className="meta" style={{ margin: 0 }}>
             Flying from <b>{airportName(from)}</b>{" "}
-            <button type="button" className="btn-link" onClick={() => setFrom("")}>Change</button>
+            <button type="button" className="btn-link" onClick={() => { setFromTouched(true); setFrom(""); }}>Change</button>
           </p>
         )}
         {places.length > 0 && (

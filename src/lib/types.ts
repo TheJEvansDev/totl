@@ -220,6 +220,8 @@ export interface CostLine {
   estimated: boolean;
   /** "flight": flights, bags and getting to the airports. "stay": accommodation and local transport. */
   kind?: PartKind;
+  /** Could be extra: costs some people won't have (a lift to the airport, walking everywhere). */
+  optional?: boolean;
 }
 
 export interface Penalty {

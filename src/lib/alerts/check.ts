@@ -1,9 +1,9 @@
-// Checking price alerts cheaply. The trick is to check routes, not people:
-// every alert's routes are gathered, each route is fetched once (shared by
-// everyone watching it), and the run stops adding new routes once it hits
-// its credit budget. easyJet's own fares are used where easyJet flies (exact,
-// 1 credit for a year of dates); otherwise Skyscanner's price calendar
-// (indicative, 5 credits for a year).
+// Checking price alerts cheaply. Routes, not people: each route or search is
+// fetched once per run and shared by everyone watching it, within budgets.
+// - easyJet's own fares where easyJet flies: exact, 1 credit for a year of dates.
+// - Google Flights round trips for everything else: one lookup covers every
+//   place in the alert for one pair of dates, working through different date
+//   pairs each day. The cheapest ever found is kept until a cheaper one appears.
 
 import { areaDestinations, destinationAirports, getAirport, getDestination, isArea } from "../data/places";
 import { addDays, daysBetween, isValidDate, todayUK } from "../dates";
@@ -31,19 +31,17 @@ export interface AlertBest {
   return: string;
   nights: number;
   pricePP: number;
-  /** "easyjet": easyJet's own fares. "calendar": indicative, confirmed when they search. */
-  source: "easyjet" | "calendar";
+  /** "easyjet": easyJet's own fares. "google": Google Flights round-trip price. */
+  source: "easyjet" | "google";
   checkedAt: string;
   previousPricePP?: number;
 }
 
-export interface Fares {
-  lows: Map<string, number>;
-  source: "easyjet" | "calendar";
-}
+/** easyJet's lowest fare per date for one route (one way), or null if it doesn't fly it or the budget's used. */
+export type FareLookup = (from: string, to: string) => Promise<Map<string, number> | null>;
 
-/** Fares for one route (airport to airport, one way), or null if over budget or unavailable. */
-export type FareLookup = (from: string, to: string, until: string) => Promise<Fares | null>;
+/** Cheapest round trip from any of `homes` to any of `aways` for one pair of dates, or null. */
+export type RoundTripLookup = (homes: string[], aways: string[], depart: string, ret: string) => Promise<{ pricePP: number; from: string; to: string } | null>;
 
 export const LIMITS = {
   maxAlertsPerOwner: 3,
@@ -125,73 +123,97 @@ export function cheapestPair(out: Map<string, number>, back: Map<string, number>
   return best;
 }
 
-/** The best trip for one alert, using whatever fares the lookup can afford. */
-export async function bestFor(a: AlertInput, fares: FareLookup): Promise<AlertBest | null> {
+/** Every (depart, return) pair in an alert's window. */
+export function datePairs(a: AlertInput): [string, string][] {
+  const out: [string, string][] = [];
+  for (let d = a.dateFrom; d <= a.dateTo; d = addDays(d, 1)) {
+    for (let n = a.minNights; n <= a.maxNights; n++) {
+      const r = addDays(d, n);
+      if (r > a.dateTo) break;
+      out.push([d, r]);
+    }
+  }
+  return out;
+}
+
+/** Which date pairs to check on Google today: different ones each day, spread across the window. */
+export function pairsForToday(a: AlertInput, count: number, day = todayUK()): [string, string][] {
+  const all = datePairs(a);
+  if (all.length === 0) return [];
+  const start = Math.abs(daysBetween("2026-01-01", day)) % all.length;
+  const out: [string, string][] = [];
+  for (let i = 0; i < Math.min(count, all.length); i++) out.push(all[(start + Math.floor((i * all.length) / count)) % all.length]);
+  return out;
+}
+
+/** The best trip for one alert this run, using whatever the budgets allow. */
+export async function bestFor(a: AlertInput, fares: FareLookup, roundTrip: RoundTripLookup | null, googlePairs = 1): Promise<AlertBest | null> {
   let best: AlertBest | null = null;
+  const watched = watchedAirports(a);
+  const consider = (b: Omit<AlertBest, "checkedAt" | "nights">) => {
+    if (best && b.pricePP >= best.pricePP) return;
+    best = { ...b, nights: daysBetween(b.depart, b.return), checkedAt: new Date().toISOString() };
+  };
+  // easyJet: every date in the window, exact.
   for (const home of a.fromAirports) {
     const back = a.returnTo ?? home;
-    for (const w of watchedAirports(a)) {
-      const [o, b] = await Promise.all([fares(home, w.code, a.dateTo), fares(w.code, back, a.dateTo)]);
+    for (const w of watched) {
+      const [o, b] = await Promise.all([fares(home, w.code), fares(w.code, back)]);
       if (!o || !b) continue;
-      const pair = cheapestPair(o.lows, b.lows, a);
-      if (!pair || (best && pair.price >= best.pricePP)) continue;
-      best = {
-        destination: w.destination,
-        from: home,
-        to: w.code,
-        back,
-        depart: pair.depart,
-        return: pair.ret,
-        nights: daysBetween(pair.depart, pair.ret),
-        pricePP: Math.round(pair.price),
-        // Exact only if both ways came from the airline itself.
-        source: o.source === "easyjet" && b.source === "easyjet" ? "easyjet" : "calendar",
-        checkedAt: new Date().toISOString(),
-      };
+      const pair = cheapestPair(o, b, a);
+      if (pair) consider({ destination: w.destination, from: home, to: w.code, back, depart: pair.depart, return: pair.ret, pricePP: Math.round(pair.price), source: "easyjet" });
+    }
+  }
+  // Google: every airline, all the alert's places in one lookup, a different date pair each day.
+  if (roundTrip && watched.length > 0) {
+    for (const [depart, ret] of pairsForToday(a, googlePairs)) {
+      const r = await roundTrip(a.fromAirports, watched.map((w) => w.code).slice(0, 7), depart, ret);
+      if (!r) continue;
+      const dest = watched.find((w) => w.code === r.to)?.destination ?? getDestination(r.to)?.code ?? r.to;
+      consider({ destination: dest, from: r.from, to: r.to, back: a.returnTo ?? r.from, depart, return: ret, pricePP: Math.round(r.pricePP), source: "google" });
     }
   }
   return best;
 }
 
 /**
- * One fare lookup per route per run, within a credit budget. Routes easyJet
- * flies use easyJet's own fares (1 credit); others the price calendar (5).
+ * The run's lookups, each made once and shared by every alert, within a
+ * Firecrawl credit budget (easyJet, 1 each) and a SerpApi budget (Google).
  */
-export function budgetedFares(
+export function budgetedSources(
   sources: {
     easyjet: (from: string, to: string) => Promise<Map<string, number>>;
     serves: (from: string, to: string) => boolean;
-    calendar: (from: string, to: string, until: string) => Promise<Map<string, number>>;
+    roundTrip?: RoundTripLookup;
   },
-  creditBudget: number,
-): { lookup: FareLookup; spent: () => number } {
-  const memo = new Map<string, Promise<Fares | null>>();
-  let spent = 0;
-  const lookup: FareLookup = (from, to, until) => {
-    const key = `${from}>${to}`;
-    const hit = memo.get(key);
+  budgets: { credits: number; lookups: number },
+): { fares: FareLookup; roundTrip: RoundTripLookup | null; spent: () => { credits: number; lookups: number } } {
+  const memo = new Map<string, Promise<unknown>>();
+  let credits = 0;
+  let lookups = 0;
+  const once = <T,>(key: string, cost: () => boolean, run: () => Promise<T | null>): Promise<T | null> => {
+    const hit = memo.get(key) as Promise<T | null> | undefined;
     if (hit) return hit;
-    const useEasyjet = sources.serves(from, to);
-    const cost = useEasyjet ? 1 : 5;
-    if (spent + cost > creditBudget) return Promise.resolve(null);
-    spent += cost;
-    const p = (async (): Promise<Fares | null> => {
-      try {
-        if (useEasyjet) {
-          const lows = await sources.easyjet(from, to);
-          if (lows.size > 0) return { lows, source: "easyjet" };
-          // easyJet doesn't fly it after all: fall back to the calendar if there's budget.
-          if (spent + 5 > creditBudget) return null;
-          spent += 5;
-        }
-        return { lows: await sources.calendar(from, to, until), source: "calendar" };
-      } catch (err) {
-        console.error("alert fares failed", from, to, err);
-        return null;
-      }
-    })();
+    if (!cost()) return Promise.resolve(null);
+    const p = run().catch((err) => {
+      console.error("alert lookup failed", key, err);
+      return null;
+    });
     memo.set(key, p);
     return p;
   };
-  return { lookup, spent: () => spent };
+  const fares: FareLookup = (from, to) => {
+    if (!sources.serves(from, to)) return Promise.resolve(null);
+    return once(`ej:${from}>${to}`, () => (credits + 1 <= budgets.credits ? ((credits += 1), true) : false), async () => {
+      const lows = await sources.easyjet(from, to);
+      return lows.size > 0 ? lows : null;
+    });
+  };
+  const roundTrip: RoundTripLookup | null = sources.roundTrip
+    ? (homes, aways, depart, ret) =>
+        once(`gf:${homes.join(",")}>${aways.join(",")}|${depart}|${ret}`, () => (lookups + 1 <= budgets.lookups ? ((lookups += 1), true) : false), () =>
+          sources.roundTrip!(homes, aways, depart, ret),
+        )
+    : null;
+  return { fares, roundTrip, spent: () => ({ credits, lookups }) };
 }

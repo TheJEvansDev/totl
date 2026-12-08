@@ -165,6 +165,39 @@ async function sameFlightsElsewhere(key: string, flight: FlightOption, markets: 
   return quotes.filter((q): q is MarketQuote => q !== null);
 }
 
+/**
+ * The cheapest round trip from any of `homes` to any of `aways` for one pair
+ * of dates: one lookup, all airlines. Prices are per person (one adult).
+ */
+export async function googleRoundTrip(
+  key: string,
+  homes: string[],
+  aways: string[],
+  depart: string,
+  ret: string,
+): Promise<{ pricePP: number; from: string; to: string } | null> {
+  const body = await lookup(key, {
+    departure_id: homes.slice(0, AIRPORTS_PER_LOOKUP).join(","),
+    arrival_id: aways.slice(0, AIRPORTS_PER_LOOKUP).join(","),
+    outbound_date: depart,
+    return_date: ret,
+    type: "1",
+    adults: "1",
+    currency: "GBP",
+    hl: "en",
+    gl: "uk",
+  });
+  let best: { pricePP: number; from: string; to: string } | null = null;
+  for (const it of [...(body.best_flights ?? []), ...(body.other_flights ?? [])]) {
+    const segs = it.flights ?? [];
+    const from = segs[0]?.departure_airport?.id;
+    const to = segs[segs.length - 1]?.arrival_airport?.id;
+    if (!it.price || !from || !to) continue;
+    if (!best || it.price < best.pricePP) best = { pricePP: it.price, from, to };
+  }
+  return best;
+}
+
 /** How many lookups a live one-way search will spend. */
 export function lookupsFor(q: Pick<LiveOneWayQuery, "airports" | "destinations" | "dates">, perLookup = AIRPORTS_PER_LOOKUP): number {
   const destCodes = new Set(q.destinations.flatMap((d) => destinationAirports(d.code)));

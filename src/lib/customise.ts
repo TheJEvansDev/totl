@@ -24,6 +24,20 @@ export function stayCost(t: Trip): number {
   return sum(t.costs.filter((c) => c.kind === "stay"));
 }
 
+/**
+ * A trip's price in three parts: the flights themselves (tickets and bags),
+ * costs that could be extra (airport travel, transfers, day tickets: some
+ * people have a lift or walk), and the stay.
+ */
+export function priceParts(t: Trip): { flights: number; extras: number; stay: number } {
+  const of = (f: (c: CostLine) => boolean) => Math.round(sum(t.costs.filter(f)));
+  return {
+    flights: of((c) => c.kind === "flight" && !c.optional),
+    extras: of((c) => !!c.optional),
+    stay: of((c) => c.kind === "stay" && !c.optional),
+  };
+}
+
 export function optionCost(o: AirportOption | StayAlternative): number {
   return sum(o.costs);
 }

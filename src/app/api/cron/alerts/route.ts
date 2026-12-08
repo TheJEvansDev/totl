@@ -9,8 +9,11 @@ import { withUsage } from "@/lib/usage";
 
 export const maxDuration = 300;
 
-/** Firecrawl credits one daily run may spend. Set in Vercel to change. */
-const runBudget = () => Number(process.env.ALERTS_DAILY_CREDITS) || 150;
+/** What one daily run may spend: Firecrawl credits (easyJet) and SerpApi lookups (Google). Set in Vercel to change. */
+const runBudget = () => ({
+  credits: Number(process.env.ALERTS_DAILY_CREDITS) || 150,
+  lookups: Number(process.env.ALERTS_DAILY_LOOKUPS) || 40,
+});
 
 export async function GET(req: Request) {
   const secret = process.env.CRON_SECRET?.trim();

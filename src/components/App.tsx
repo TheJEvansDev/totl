@@ -10,7 +10,7 @@ import type { SearchRequest, SearchResponse, SortMode } from "@/lib/types";
 import { Compromises } from "./Compromises";
 import { Feedback } from "./Feedback";
 import { Heatmap } from "./Heatmap";
-import { flightsOnly } from "@/lib/customise";
+import { flightsOnly, priceParts } from "@/lib/customise";
 import { Alerts } from "./Alerts";
 import { Explore } from "./Explore";
 import { WeekendList } from "./WeekendList";
@@ -183,7 +183,8 @@ export function App({ aiEnabled }: { aiEnabled: boolean }) {
       });
     }
     if (sort === "smart") list.sort((a, b) => a.smartScore - b.smartScore);
-    else if (sort === "cheapest") list.sort((a, b) => a.total - b.total);
+    // Flights only: cheapest flights. Whole trip: cheapest with everything.
+    else if (sort === "cheapest") list.sort((a, b) => (scope === "flights" ? priceParts(a).flights - priceParts(b).flights : a.total - b.total));
     else list.sort((a, b) => (b.deal?.pctBelow ?? -1) - (a.deal?.pctBelow ?? -1) || a.smartScore - b.smartScore);
     // Keep variety near the top: at most 3 trips per destination before the rest.
     const counts = new Map<string, number>();
@@ -343,7 +344,11 @@ export function App({ aiEnabled }: { aiEnabled: boolean }) {
 
       {busy && (
         <div className="card loading" style={{ marginTop: 16 }} aria-live="polite">
-          <div>Checking every date, airport and stay combination…</div>
+          <div>
+            {req.stay.type === "none" || (req.destination.mode === "anywhere" && req.destination.budgetCovers === "flights")
+              ? "Checking every date and airport combination…"
+              : "Checking every date, airport and stay combination…"}
+          </div>
           <div className="bar"><i /></div>
         </div>
       )}

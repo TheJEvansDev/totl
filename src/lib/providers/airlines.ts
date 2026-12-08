@@ -34,7 +34,6 @@ const cache = new SharedCache<EasyjetFare[]>("easyjet", 30 * 60_000);
 
 /** Fetch a URL's raw body (here JSON) through Firecrawl. 1 credit. */
 async function scrapeRaw(key: string, url: string): Promise<string> {
-  track("firecrawl", 1);
   const res = await fetch("https://api.firecrawl.dev/v2/scrape", {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
@@ -42,6 +41,7 @@ async function scrapeRaw(key: string, url: string): Promise<string> {
     cache: "no-store",
   });
   const body = (await res.json().catch(() => ({}))) as { success?: boolean; error?: string; data?: { rawHtml?: string } };
+  if (res.ok && typeof body.data?.rawHtml === "string") track("firecrawl", 1);
   if (!res.ok || body.success === false || typeof body.data?.rawHtml !== "string") {
     throw new Error(`Firecrawl ${res.status}: ${body.error ?? "no content"}`);
   }

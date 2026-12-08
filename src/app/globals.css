@@ -537,3 +537,9 @@ html { transition: background-color 0.25s ease; }
 .alert-price { display: grid; justify-items: end; gap: 2px; flex: none; }
 .alert-price b { font-size: 1.375rem; letter-spacing: -0.02em; }
 .alert-price b.good { color: var(--good); }
+
+/* Flight price first, extras clearly separate */
+.trip-extras { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; color: var(--text-2); margin: 6px 0 0; }
+.trip-all-in { color: var(--muted); }
+.breakdown-head th { text-align: left; font-size: 13px; font-weight: 700; padding-top: 12px; }
+.breakdown .subtotal td { font-weight: 600; color: var(--text-2); border-bottom: 1px solid var(--border); }

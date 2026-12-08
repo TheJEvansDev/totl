@@ -4,6 +4,7 @@ import { destName, destTz, money, shortDate, time, moneyText } from "@/lib/clien
 import { areaFor, formatKm } from "@/lib/area";
 import { airportName } from "@/lib/client/places";
 import { airlineName } from "@/lib/data/destinations";
+import { priceParts } from "@/lib/customise";
 import type { Trip } from "@/lib/types";
 
 export function flagTone(flag: string): string {
@@ -17,6 +18,7 @@ export function flagTone(flag: string): string {
 export function TripCard({ trip, rank, onOpen }: { trip: Trip; rank: number; onOpen: () => void }) {
   const leg = trip.legs[0];
   const f = leg.flight;
+  const parts = priceParts(trip);
   const tz = destTz(trip.destination);
   const stops = f.outStops + f.retStops;
   const outName = airportName(f.origin);
@@ -35,12 +37,17 @@ export function TripCard({ trip, rank, onOpen }: { trip: Trip; rank: number; onO
           </div>
         </div>
         <div className="trip-price">
-          <div className="trip-total tabular">{money(trip.total)}</div>
+          {/* The flight price leads; anything that might not apply to them is shown as extra. */}
+          <div className="trip-total tabular">{money(parts.flights)}</div>
           <div className="trip-pp tabular">
-            {trip.people > 1 ? `${money(trip.perPerson)} pp · ` : ""}
-            {trip.flightsOnly ? "flights, bags & airport travel" : "all in"}
+            flights{trip.people > 1 ? ` for ${trip.people} · ${money(parts.flights / trip.people)} pp` : ""}
           </div>
         </div>
+      </div>
+      <div className="trip-extras">
+        {parts.extras > 0 && <span>+ {money(parts.extras)} getting to and from airports (est.)</span>}
+        {parts.stay > 0 && <span>+ {money(parts.stay)} {trip.stayEstimated ? "stay (typical price)" : "stay"}</span>}
+        {(parts.extras > 0 || parts.stay > 0) && <span className="trip-all-in tabular">{money(trip.total)} with everything</span>}
       </div>
       {trip.why && <div className="trip-why">{moneyText(trip.why)}</div>}
       <div className="trip-line">

@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { getAirport, getDestination } from "@/lib/data/places";
 import { addDays, todayUK } from "@/lib/dates";
 import { directAirlines } from "@/lib/providers/airlines";
-import { priceCalendar } from "@/lib/providers/firecrawl";
 import { googleHotels } from "@/lib/providers/googlehotels";
 import { liteapiStays } from "@/lib/providers/liteapi";
 import { lookup, serpapiFlights } from "@/lib/providers/serpapi";
@@ -142,22 +141,15 @@ async function checkHotels(key: string | undefined) {
 }
 
 async function checkFirecrawl(key: string | undefined) {
-  if (!key) return { configured: false, note: "Add FIRECRAWL_API_KEY in Vercel to use Skyscanner's price calendar for choosing dates and places." };
-  try {
-    const days = await priceCalendar(key, "BRS", "BCN", addDays(todayUK(), 60));
-    const cheapest = [...days].sort((a, b) => a[1] - b[1])[0];
-    const t = todayUK();
-    const ej = await directAirlines(key)
-      .oneWays({ direction: "out", airports: [getAirport("BRS")!], destinations: [getDestination("BCN")!], dates: Array.from({ length: 60 }, (_, i) => addDays(t, i)), adults: 1, children: 0 }, 1)
-      .catch((e) => short(e));
-    return {
-      configured: true,
-      calendar: { source: "Skyscanner price calendar via Firecrawl (5 credits)", days: days.size, cheapest: cheapest ? { date: cheapest[0], price: cheapest[1] } : null },
-      easyJet: typeof ej === "string" ? { error: ej } : { source: "easyJet's own fares via Firecrawl (1 credit)", flightsNext60Days: ej.length, cheapest: [...ej].sort((a, b) => a.price - b.price)[0] ?? null },
-    };
-  } catch (e) {
-    return { configured: true, error: short(e) };
-  }
+  if (!key) return { configured: false, note: "Add FIRECRAWL_API_KEY in Vercel for easyJet's own fares and Booking.com stays." };
+  const t = todayUK();
+  const ej = await directAirlines(key)
+    .oneWays({ direction: "out", airports: [getAirport("BRS")!], destinations: [getDestination("BCN")!], dates: Array.from({ length: 60 }, (_, i) => addDays(t, i)), adults: 1, children: 0 }, 1)
+    .catch((e) => short(e));
+  return {
+    configured: true,
+    easyJet: typeof ej === "string" ? { error: ej } : { source: "easyJet's own fares via Firecrawl (1 credit)", flightsNext60Days: ej.length, cheapest: [...ej].sort((a, b) => a.price - b.price)[0] ?? null },
+  };
 }
 
 export async function GET(req: Request) {

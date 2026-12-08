@@ -54,7 +54,8 @@ export async function POST(req: Request) {
   // A first check straight away, so there's a price to see, unless today's budget is used up.
   let checked = row;
   if (!(await overDailyCap())) {
-    const { usage } = await withUsage(() => checkAlerts([row], 20));
+    // easyJet where it flies, plus two Google date pairs so every alert gets a price.
+    const { usage } = await withUsage(() => checkAlerts([row], { credits: 10, lookups: 2 }, 2));
     await addUsage(usage.serpapi, usage.firecrawl, 0).catch(() => {});
     checked = (await select<AlertRow>("alerts", `id=eq.${row.id}`))[0] ?? row;
   }

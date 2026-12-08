@@ -3,6 +3,7 @@
 import { destName, destTz, money, time } from "@/lib/client/format";
 import { airportName } from "@/lib/client/places";
 import { addDays, dayOfWeek } from "@/lib/dates";
+import { priceParts } from "@/lib/customise";
 import type { Trip } from "@/lib/types";
 
 const dayFmt = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
@@ -69,8 +70,9 @@ export function WeekendList({ trips, sundays, onOpen }: { trips: Trip[]; sundays
                 )}
               </span>
               <span className="weekend-price">
-                <b className="tabular">{money(t.total)}</b>
-                <span className="meta">{t.flightsOnly ? "flights" : "all in"}</span>
+                <b className="tabular">{money(priceParts(t).flights)}</b>
+                <span className="meta">flights</span>
+                {!t.flightsOnly && t.total > priceParts(t).flights && <span className="meta tabular">{money(t.total)} with everything</span>}
                 {t.total === cheapest && <span className="tag tag-good">Cheapest</span>}
               </span>
             </button>

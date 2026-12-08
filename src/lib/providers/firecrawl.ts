@@ -1,8 +1,7 @@
 // Firecrawl's ready-made travel data tools ("Alexandria"), with FIRECRAWL_API_KEY.
 //
-// - Skyscanner price calendar: the cheapest indicative fare for every day on a
-//   route, up to a year ahead, in one call. These are cached prices, so they're
-//   only used as a radar to choose which dates to check live, never shown.
+// - Skyscanner price calendar: REMOVED from Firecrawl's catalogue (Dec 2026);
+//   `priceCalendar` now fails. The date radar uses easyJet's own fares instead.
 // - Google Flights search: live one-way fares for one route and date. A backup
 //   live source when there's no SerpApi key.
 //
@@ -16,12 +15,12 @@ import { addDays, daysBetween, localToUtc, todayUK } from "../dates";
 import type { OneWayFlight } from "../types";
 import { SharedCache, mapLimit } from "../util";
 import { track } from "../usage";
+import { easyjetDailyLows, easyjetServes } from "./airlines";
 import type { FlightProvider, LiveOneWayQuery } from "./types";
 
 const API = "https://api.firecrawl.dev/v2/scrape";
 
 async function alexandria<T>(key: string, provider: string, capability: string, options: Record<string, unknown>): Promise<T> {
-  track("firecrawl", 5);
   const res = await fetch(API, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
@@ -35,6 +34,8 @@ async function alexandria<T>(key: string, provider: string, capability: string, 
   };
   const result = body.data?.alexandria?.[0];
   const err = result?.error ?? body.error;
+  // Firecrawl only charges for calls that run, so only those are counted.
+  if (res.ok && result?.data && !err) track("firecrawl", 5);
   if (!res.ok || body.success === false || err || !result?.data) {
     throw new Error(`Firecrawl ${res.status}: ${typeof err === "string" ? err : (err?.message ?? err?.code ?? "no data")}`);
   }
@@ -77,11 +78,17 @@ export interface DateRadar {
   cheapestByDate(origins: string[], destinations: string[], until: string): Promise<Map<string, number>>;
 }
 
+/**
+ * Which dates look cheap, from easyJet's own fares (a year of dates for 1
+ * credit a route). Skyscanner's calendar was removed from Firecrawl, so
+ * routes easyJet doesn't fly have no guide; searches then spread their live
+ * checks across the dates instead.
+ */
 export function firecrawlRadar(key: string): DateRadar {
   return {
-    async cheapestByDate(origins, destinations, until) {
-      const routes = origins.flatMap((o) => destinations.map((d) => [o, d] as const)).filter(([o, d]) => o !== d);
-      const maps = await mapLimit(routes, 4, ([o, d]) => priceCalendar(key, o, d, until).catch(() => new Map<string, number>()));
+    async cheapestByDate(origins, destinations) {
+      const routes = origins.flatMap((o) => destinations.map((d) => [o, d] as const)).filter(([o, d]) => o !== d && easyjetServes(o, d));
+      const maps = await mapLimit(routes, 4, ([o, d]) => easyjetDailyLows(key, o, d).catch(() => new Map<string, number>()));
       const out = new Map<string, number>();
       for (const m of maps) for (const [date, price] of m) out.set(date, Math.min(out.get(date) ?? Infinity, price));
       return out;

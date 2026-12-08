@@ -3,8 +3,9 @@
 import "server-only";
 import { insert, select, update } from "../db";
 import { easyjetDailyLows, easyjetServes } from "../providers/airlines";
-import { priceCalendar } from "../providers/firecrawl";
-import { type AlertBest, type AlertInput, bestFor, budgetedFares } from "./check";
+import { googleRoundTrip } from "../providers/serpapi";
+import { addDays, todayUK } from "../dates";
+import { type AlertBest, type AlertInput, bestFor, budgetedSources } from "./check";
 
 export interface AlertRow {
   id: string;
@@ -77,34 +78,56 @@ export async function createAlert(ownerId: string, a: AlertInput): Promise<Alert
   return row;
 }
 
+/** A previous best stays unless something cheaper turns up, its dates have passed, or it's a week old. */
+function keepPrevious(prev: AlertBest | null, next: AlertBest): boolean {
+  if (!prev) return false;
+  if (next.pricePP < prev.pricePP) return false;
+  if (prev.depart < addDays(todayUK(), 1)) return false;
+  return Date.now() - Date.parse(prev.checkedAt) < 7 * 86_400_000;
+}
+
 /**
- * Check a batch of alerts with one shared credit budget, save what's found
- * and record the fares in our own price history. Returns credits spent.
+ * Check a batch of alerts within shared budgets (Firecrawl credits for
+ * easyJet, SerpApi lookups for Google), save what's found and record it in
+ * our own price history.
  */
-export async function checkAlerts(rows: AlertRow[], creditBudget: number): Promise<{ checked: number; spent: number }> {
-  const key = process.env.FIRECRAWL_API_KEY?.trim();
-  if (!key || rows.length === 0) return { checked: 0, spent: 0 };
-  const { lookup, spent } = budgetedFares(
+export async function checkAlerts(
+  rows: AlertRow[],
+  budgets: { credits: number; lookups: number },
+  googlePairs = 1,
+): Promise<{ checked: number; spent: { credits: number; lookups: number } }> {
+  const fcKey = process.env.FIRECRAWL_API_KEY?.trim();
+  const serpKey = process.env.SERPAPI_KEY?.trim();
+  if ((!fcKey && !serpKey) || rows.length === 0) return { checked: 0, spent: { credits: 0, lookups: 0 } };
+  const { fares, roundTrip, spent } = budgetedSources(
     {
-      serves: easyjetServes,
-      easyjet: (from, to) => easyjetDailyLows(key, from, to),
-      calendar: (from, to, until) => priceCalendar(key, from, to, until),
+      serves: (from, to) => !!fcKey && easyjetServes(from, to),
+      easyjet: (from, to) => easyjetDailyLows(fcKey!, from, to),
+      ...(serpKey ? { roundTrip: (homes: string[], aways: string[], d: string, r: string) => googleRoundTrip(serpKey, homes, aways, d, r) } : {}),
     },
-    creditBudget,
+    budgets,
   );
   let checked = 0;
   const history: object[] = [];
   for (const r of rows) {
-    const best = await bestFor(toInput(r), lookup);
-    if (!best) continue;
+    const found = await bestFor(toInput(r), fares, roundTrip, googlePairs);
+    const now = new Date().toISOString();
+    if (!found) {
+      await update("alerts", `id=eq.${r.id}`, { last_checked_at: now });
+      continue;
+    }
     checked++;
-    const previous = r.best_price_pp === null ? undefined : Number(r.best_price_pp);
+    history.push({ origin: found.from, destination: found.to, travel_date: found.depart, price: found.pricePP, source: found.source });
+    if (keepPrevious(r.best, found)) {
+      await update("alerts", `id=eq.${r.id}`, { last_checked_at: now });
+      continue;
+    }
+    const previous = r.best?.pricePP;
     await update("alerts", `id=eq.${r.id}`, {
-      best: { ...best, ...(previous !== undefined && previous !== best.pricePP ? { previousPricePP: previous } : {}) },
-      best_price_pp: best.pricePP,
-      last_checked_at: new Date().toISOString(),
+      best: { ...found, ...(previous !== undefined && previous !== found.pricePP ? { previousPricePP: previous } : {}) },
+      best_price_pp: found.pricePP,
+      last_checked_at: now,
     });
-    history.push({ origin: best.from, destination: best.to, travel_date: best.depart, price: best.pricePP, source: best.source });
   }
   if (history.length) await insert("fare_history", history, false).catch((err) => console.error("fare history save failed", err));
   return { checked, spent: spent() };

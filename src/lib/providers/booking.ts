@@ -80,7 +80,6 @@ async function bookingSearch(key: string, q: StayQuery): Promise<BookingResult[]
     filters: filters.join(";"),
   };
   return cache.get(JSON.stringify(options), async () => {
-    track("firecrawl", 5);
     const res = await fetch("https://api.firecrawl.dev/v2/scrape", {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
@@ -93,6 +92,7 @@ async function bookingSearch(key: string, q: StayQuery): Promise<BookingResult[]
       data?: { alexandria?: { data?: { results?: BookingResult[] }; error?: unknown }[] };
     };
     const result = body.data?.alexandria?.[0];
+    if (res.ok && result?.data && !result.error) track("firecrawl", 5);
     if (!res.ok || body.success === false || result?.error || !result?.data) throw new Error(`Booking.com via Firecrawl ${res.status}: ${body.error ?? "no data"}`);
     return result.data.results ?? [];
   });

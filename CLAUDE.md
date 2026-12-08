@@ -30,9 +30,10 @@ The owner doesn't code: explain changes in plain British English, no em dashes.
   `SERPAPI_KEY` is set, else LiteAPI (live key needs business details), else
   sample. Live stays price `LIMITS.liveStayLookups` combos; the rest are scaled
   typical prices.
-  Firecrawl (`firecrawl.ts`, `FIRECRAWL_API_KEY`, 5 credits a call): Skyscanner
-  price calendar as a radar (`pickCheapPairs` narrows dates, ranks "anywhere"
-  places; never shown as prices), and live Google Flights as a backup source.
+  Firecrawl (`firecrawl.ts`, `FIRECRAWL_API_KEY`): live Google Flights as a
+  backup source. Skyscanner's calendar was removed from Firecrawl (Dec 2026);
+  the date radar (`firecrawlRadar`) now uses easyJet's own fares, and with no
+  guide `spreadOut` spreads live checks across the dates instead of failing.
   Airline-direct (`airlines.ts`): easyJet's own low-fare finder via Firecrawl
   (1 credit per route+direction, a year of flights), merged with Google for
   every date in the search; `sameFlightOnce` dedupes. Firecrawl refuses Ryanair.
@@ -99,9 +100,14 @@ The owner doesn't code: explain changes in plain British English, no em dashes.
   no accounts; a random 43-char key in the browser, only its SHA-256 stored
   (`keys.ts`); private link `/#alerts=KEY` (fragment, never sent to servers).
   Max 3 per key, `ALERTS_MAX_ACTIVE` overall. Daily check `/api/cron/alerts`
-  (vercel.json, 06:00 UTC, `CRON_SECRET`): routes not people (`budgetedFares`),
-  easyJet direct where it flies else the calendar, `ALERTS_DAILY_CREDITS` cap.
+  (vercel.json, 06:00 UTC, `CRON_SECRET`): lookups shared (`budgetedSources`):
+  easyJet direct where it flies (every date) plus a Google round trip per alert
+  for a rotating date pair (`pairsForToday`, `googleRoundTrip`); budgets
+  `ALERTS_DAILY_CREDITS`, `ALERTS_DAILY_LOOKUPS`. Best kept until cheaper/stale.
   Alert prices are flights only and labelled by source. No email yet.
+- Prices lead with flights: cost lines that might not apply (airport travel,
+  transfers, day tickets) are `optional`; `priceParts()` splits flights /
+  extras / stay for cards, the cost table and "Cheapest" in flights-only view.
 - Customising a trip (`src/lib/customise.ts`): tapping an airport option or a
   stay alternative swaps it in without a new search. Relies on cost lines and
   penalties being tagged `kind: "flight" | "stay"`; keep tagging new ones.

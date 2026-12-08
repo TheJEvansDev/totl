@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addDays, localHour, localToUtc, todayUK } from "../dates";
+import { addDays, daysBetween, localHour, localToUtc, todayUK } from "../dates";
 import { sampleFlights, sampleStays } from "../providers/sample";
 import { _internal as lite } from "../providers/liteapi";
 import { _internal as tp } from "../providers/travelpayouts";
@@ -493,10 +493,15 @@ test("live prices: searches exact dates with all airports per lookup, within the
   assert.ok(res.trips.length > 0);
   assert.ok(res.trips.every((t) => t.legs[0].flight.returnAirport === "BRS"));
   assert.ok(spent > 0 && spent <= 30, `spent ${spent} lookups`);
-  // A month-long window would need too many lookups: a clear message, not a silent failure.
+  // A month-long window needs too many lookups: checks are spread across it, within the limit, and it says so.
   const big = parseRequest(request({ dates: { mode: "window", from: start, to: addDays(start, 27), minNights: 2, maxNights: 7, weekendsOnly: false } }));
   assert.ok(big.ok);
-  await assert.rejects(runSearch(big.value, { flights: live, stays: sampleStays }), /Live prices are checked one date at a time/);
+  spent = 0;
+  const bigRes = await runSearch(big.value, { flights: live, stays: sampleStays });
+  assert.ok(spent <= 30, `spent ${spent}`);
+  assert.ok(bigRes.meta.warnings.some((w) => /spread across your dates/.test(w)));
+  const departs = [...new Set(bigRes.trips.map((t) => t.depart))].sort();
+  assert.ok(departs.length > 1 && daysBetween(departs[0], departs[departs.length - 1]) > 7, "checked dates span the window");
 });
 
 test("Google Flights (SerpApi) results map to one-way flights", async () => {
@@ -635,7 +640,7 @@ test("live searches with too many dates use the price calendar to pick the cheap
   assert.ok(res.trips.length > 0);
   assert.ok(spent <= 30, `spent ${spent}`);
   assert.ok(res.trips.some((t) => t.depart === cheapDay), "the calendar's cheapest day was checked");
-  assert.ok(res.meta.warnings.some((w) => /price calendar/.test(w)));
+  assert.ok(res.meta.warnings.some((w) => /easyJet's own fares/.test(w)));
 });
 
 test("Firecrawl's Google Flights results map to one-way flights", async () => {
@@ -838,37 +843,43 @@ test("search a whole country or region", async () => {
   assert.ok(euRes.trips.every((t) => getDestination(t.destination)?.countryCode !== "GB"));
 });
 
-test("alerts: validated, cheapest dates found, each route fetched once within budget", async () => {
-  const { parseAlert, cheapestPair, bestFor, budgetedFares } = await import("../alerts/check");
+test("alerts: validated, cheapest dates found, lookups shared and within budget", async () => {
+  const { parseAlert, cheapestPair, bestFor, budgetedSources, pairsForToday, datePairs } = await import("../alerts/check");
   const from = addDays(start, 0);
   const to = addDays(start, 8);
-  const bad = parseAlert({ fromAirports: ["XXX"], destinations: ["BCN"], dateFrom: from, dateTo: to });
-  assert.equal(bad.ok, false);
+  assert.equal(parseAlert({ fromAirports: ["XXX"], destinations: ["BCN"], dateFrom: from, dateTo: to }).ok, false);
   const p = parseAlert({ fromAirports: ["BRS"], destinations: ["BCN", "LIS", "country:IT", "PRG"], dateFrom: from, dateTo: to, minNights: 2, maxNights: 3, maxPricePP: 120 });
   assert.ok(p.ok);
   assert.equal(p.value.destinations.length, 3, "at most 3 places");
 
   const out = new Map([[addDays(from, 1), 30], [addDays(from, 2), 10]]);
   const back = new Map([[addDays(from, 4), 15], [addDays(from, 5), 5]]);
-  const pair = cheapestPair(out, back, { ...p.value, minNights: 2, maxNights: 3 });
-  assert.deepEqual(pair, { depart: addDays(from, 2), ret: addDays(from, 5), price: 15 });
+  assert.deepEqual(cheapestPair(out, back, { ...p.value, minNights: 2, maxNights: 3 }), { depart: addDays(from, 2), ret: addDays(from, 5), price: 15 });
 
-  // Two alerts watching the same route: fetched once. A tiny budget stops new routes.
-  let fetches = 0;
-  const sources = {
-    serves: () => true,
-    easyjet: async () => (fetches++, new Map([[addDays(from, 2), 10], [addDays(from, 5), 5]])),
-    calendar: async () => new Map<string, number>(),
-  };
-  const { lookup, spent } = budgetedFares(sources, 4);
-  const one = { ...p.value, destinations: ["BCN"] };
-  const a = await bestFor(one, lookup);
-  const b = await bestFor(one, lookup);
-  assert.equal(fetches, 2, "BRS>BCN and BCN>BRS once each");
-  assert.equal(spent(), 2);
-  assert.ok(a && b && a.pricePP === 15 && a.source === "easyjet");
-  const far = await bestFor({ ...one, destinations: ["LIS"], fromAirports: ["LGW"] }, lookup);
-  assert.equal(far?.pricePP, 15, "fits the remaining budget");
-  const none = await bestFor({ ...one, destinations: ["PRG"], fromAirports: ["MAN"] }, lookup);
-  assert.equal(none, null, "out of budget: not checked this run");
+  // Google date pairs rotate through the window day by day.
+  const a = { ...p.value, destinations: ["BCN"] };
+  assert.ok(datePairs(a).length > 2);
+  assert.notDeepEqual(pairsForToday(a, 1, "2027-01-01"), pairsForToday(a, 1, "2027-01-02"));
+
+  // Two alerts on the same route: each lookup made once. Budgets stop new ones.
+  let ej = 0;
+  let gf = 0;
+  const { fares, roundTrip, spent } = budgetedSources(
+    {
+      serves: (x, y) => [x, y].every((c) => ["BRS", "BCN"].includes(c)),
+      easyjet: async () => (ej++, new Map([[addDays(from, 2), 10], [addDays(from, 5), 5]])),
+      roundTrip: async (homes, aways) => (gf++, { pricePP: 12, from: homes[0], to: aways[0] }),
+    },
+    { credits: 2, lookups: 1 },
+  );
+  const first = await bestFor(a, fares, roundTrip, 1);
+  const second = await bestFor(a, fares, roundTrip, 1);
+  assert.equal(ej, 2, "BRS>BCN and BCN>BRS once each");
+  assert.equal(gf, 1, "one Google lookup, shared");
+  assert.deepEqual(spent(), { credits: 2, lookups: 1 });
+  assert.ok(first && second && first.pricePP === 12 && first.source === "google", "the cheaper of easyJet (15) and Google (12)");
+  // A route easyJet doesn't fly, with the Google budget used up: nothing new this run.
+  const thai = await bestFor({ ...a, destinations: ["BKK"] }, fares, roundTrip, 1);
+  assert.equal(thai, null);
 });
+

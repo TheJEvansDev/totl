@@ -8,7 +8,7 @@ import { currencyForCountry } from "@/lib/currency";
 import { airlineName } from "@/lib/data/destinations";
 import { useState } from "react";
 import { bookingOptions } from "@/lib/airlineSites";
-import { flightCost, optionCost, stayCost, swapFlights, swapStay } from "@/lib/customise";
+import { flightCost, optionCost, priceParts, stayCost, swapFlights, swapStay } from "@/lib/customise";
 import { airbnbUrl, googleFlightsUrl, mapUrl } from "@/lib/links";
 import type { Trip } from "@/lib/types";
 import { Sheet } from "./Sheet";
@@ -52,6 +52,7 @@ export function TripDetail({ trip: original, sample, adults, children, onClose }
   const tz = destTz(trip.destination);
   const penaltyTotal = trip.penalties.reduce((s, p) => s + p.amount, 0);
   const multi = trip.legs.length > 1;
+  const parts = priceParts(trip);
 
   return (
     <Sheet
@@ -78,20 +79,44 @@ export function TripDetail({ trip: original, sample, adults, children, onClose }
         <div className="trip-why">{moneyText(trip.why)}</div>
       ) : null}
 
-      <h3>{trip.flightsOnly ? "Flights, bags and airport travel" : "Total trip cost"}</h3>
+      <h3>What it costs</h3>
       <table className="breakdown">
-        <tbody>
-          {trip.costs.map((c, i) => (
-            <tr key={i}>
-              <td>
-                {moneyText(c.label)}
-                {c.estimated && <span className="est">est.</span>}
-              </td>
-              <td>{money(c.amount)}</td>
-            </tr>
+        {(
+          [
+            ["Flights", trip.costs.filter((c) => c.kind === "flight" && !c.optional), parts.flights, ""],
+            ["Could be extra", trip.costs.filter((c) => c.optional), parts.extras, "Leave these out if you've got a lift or will walk"],
+            ["Where you stay", trip.costs.filter((c) => c.kind === "stay" && !c.optional), parts.stay, ""],
+          ] as const
+        )
+          .filter(([, lines]) => lines.length > 0)
+          .map(([title, lines, subtotal, note]) => (
+            <tbody key={title} className="breakdown-group">
+              <tr className="breakdown-head">
+                <th scope="rowgroup" colSpan={2}>
+                  {title}
+                  {note && <span className="meta"> · {note}</span>}
+                </th>
+              </tr>
+              {lines.map((c, i) => (
+                <tr key={i}>
+                  <td>
+                    {moneyText(c.label)}
+                    {c.estimated && <span className="est">est.</span>}
+                  </td>
+                  <td>{money(c.amount)}</td>
+                </tr>
+              ))}
+              {lines.length > 1 && (
+                <tr className="subtotal">
+                  <td>{title === "Flights" ? "Flights" : title === "Could be extra" ? "Extras" : "Stay"}</td>
+                  <td>{money(subtotal)}</td>
+                </tr>
+              )}
+            </tbody>
           ))}
+        <tbody>
           <tr className="total">
-            <td>Total{trip.people > 1 ? ` (${money(trip.perPerson)} per person)` : ""}</td>
+            <td>With everything{trip.people > 1 ? ` (${money(trip.perPerson)} per person)` : ""}</td>
             <td>{money(trip.total)}</td>
           </tr>
         </tbody>

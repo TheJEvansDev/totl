@@ -148,8 +148,8 @@ function legCostLines(l: LegChoice, dest: Destination, multi: boolean): CostLine
     { label: `${route}, ${l.leg.people} × {£${f.pricePerPerson}}${who}`, amount: f.pricePerPerson * l.leg.people, estimated: false, kind: "flight" },
   ];
   if (l.bags > 0) lines.push({ label: `${l.bagLabel}${who}`, amount: l.bags, estimated: true, kind: "flight" });
-  lines.push({ label: `${l.leg.groundNote}${who}`, amount: Math.round(l.ground), estimated: true, kind: "flight" });
-  lines.push({ label: `${l.transfer.label}${who}`, amount: l.transfer.amount, estimated: true, kind: "flight" });
+  lines.push({ label: `${l.leg.groundNote}${who}`, amount: Math.round(l.ground), estimated: true, kind: "flight", optional: true });
+  lines.push({ label: `${l.transfer.label}${who}`, amount: l.transfer.amount, estimated: true, kind: "flight", optional: true });
   return lines;
 }
 
@@ -165,7 +165,7 @@ function stayCostLines(stay: StayOption, stayEstimated: boolean, dest: Destinati
     });
   }
   const local = stayTransportCost(stay, dest, nights, people);
-  if (local > 0) lines.push({ label: `Day tickets into the centre, ${plural(nights)}`, amount: local, estimated: true, kind: "stay" });
+  if (local > 0) lines.push({ label: `Day tickets into the centre, ${plural(nights)}`, amount: local, estimated: true, kind: "stay", optional: true });
   return lines;
 }
 
@@ -650,6 +650,22 @@ export function sameFlightOnce(list: OneWayFlight[]): OneWayFlight[] {
   return [...best.values()];
 }
 
+/** Pairs reordered so the first few are spread across the whole window, not bunched at the start. */
+export function spreadOut<T>(list: T[]): T[] {
+  const out: T[] = [];
+  const used = new Set<number>();
+  for (let step = list.length; step >= 1; step = Math.floor(step / 2)) {
+    for (let i = 0; i < list.length; i += step) {
+      if (!used.has(i)) {
+        used.add(i);
+        out.push(list[i]);
+      }
+    }
+    if (step === 1) break;
+  }
+  return out;
+}
+
 /**
  * Date pairs to check live, cheapest-looking first by the price calendar,
  * adding pairs while the live lookups stay within the limit. Pairs that share
@@ -742,8 +758,8 @@ async function mixedAirportTrips(
     let pairs = [...wantedPairs].map((p) => p.split("|"));
     const all = pairs.length;
     if (lookupsOf(pairs) > LIMITS.liveLookups && radar) {
-      // Too many dates to check live: use the price calendar to pick the
-      // cheapest-looking combinations, then check only those live.
+      // Too many dates to check live: where easyJet flies, its own fares show
+      // which dates are cheap, so check those first.
       const awayCodes = dests.map(mainAirport).slice(0, 3);
       const homeCode = group.returnTo || group.homeAirport;
       const [outDays, backDays] = await Promise.all([
@@ -752,13 +768,21 @@ async function mixedAirportTrips(
       ]);
       if (outDays.size > 0 || backDays.size > 0) {
         pairs = pickCheapPairs(pairs, outDays, backDays, lookupsOf, LIMITS.liveLookups);
-        if (pairs.length < all) notes.push(`Checked the ${pairs.length} cheapest-looking of ${all} date combinations live, chosen using Skyscanner's price calendar.`);
+        if (pairs.length < all) notes.push(`Checked the ${pairs.length} cheapest-looking of ${all} date combinations live, guided by easyJet's own fares.`);
       }
     }
-    if (plan.weekends && lookupsOf(pairs) > LIMITS.liveLookups) {
-      // Weekend planner without the calendar: check the soonest weekends that fit.
-      pairs = pickCheapPairs(pairs, new Map(), new Map(), lookupsOf, LIMITS.liveLookups);
-      if (pairs.length < all) notes.push(`Checked the soonest ${pairs.length} of ${all} weekend options live. Choose fewer weekends or ways to travel to check them all.`);
+    if (lookupsOf(pairs) > LIMITS.liveLookups) {
+      // No guide to cheap dates: the weekend planner checks the soonest
+      // weekends; other searches spread their checks across the dates.
+      const ordered = plan.weekends ? pairs : spreadOut(pairs);
+      pairs = pickCheapPairs(ordered, new Map(), new Map(), lookupsOf, LIMITS.liveLookups);
+      if (pairs.length < all) {
+        notes.push(
+          plan.weekends
+            ? `Checked the soonest ${pairs.length} of ${all} weekend options live. Choose fewer weekends or ways to travel to check them all.`
+            : `Checked ${pairs.length} of ${all} date combinations live, spread across your dates. Narrow the dates to check them all.`,
+        );
+      }
     }
     const departs = [...new Set(pairs.map((p) => p[0]))].sort();
     const returns = [...new Set(pairs.map((p) => p[1]))].sort();
