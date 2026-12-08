@@ -10,6 +10,7 @@ import type { SearchRequest, SearchResponse, SortMode } from "@/lib/types";
 import { Compromises } from "./Compromises";
 import { Feedback } from "./Feedback";
 import { Heatmap } from "./Heatmap";
+import { flightsOnly } from "@/lib/customise";
 import { Explore } from "./Explore";
 import { INTENT_LABEL, type Intent, IntentChooser } from "./IntentChooser";
 import { type PlanResult, PlanBox } from "./PlanBox";
@@ -39,6 +40,8 @@ export function App({ aiEnabled }: { aiEnabled: boolean }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [sort, setSort] = useState<SortMode>("smart");
+  /** Whole trip (flights + stay) or flights only. */
+  const [scope, setScope] = useState<"trip" | "flights">("trip");
   const [tab, setTab] = useState<Tab>("trips");
   const [shown, setShown] = useState(15);
   const [openTrip, setOpenTrip] = useState<string | null>(null);
@@ -157,7 +160,15 @@ export function App({ aiEnabled }: { aiEnabled: boolean }) {
 
   const trips = useMemo(() => {
     if (!res) return [];
-    const list = [...res.trips];
+    let list = scope === "flights" ? res.trips.map(flightsOnly) : [...res.trips];
+    if (scope === "flights") {
+      // Trips that differ only by where you stay are the same flights here.
+      const seen = new Set<string>();
+      list = list.filter((t) => {
+        const k = t.legs.map((l) => l.flight.id).join("+");
+        return seen.has(k) ? false : (seen.add(k), true);
+      });
+    }
     if (sort === "smart") list.sort((a, b) => a.smartScore - b.smartScore);
     else if (sort === "cheapest") list.sort((a, b) => a.total - b.total);
     else list.sort((a, b) => (b.deal?.pctBelow ?? -1) - (a.deal?.pctBelow ?? -1) || a.smartScore - b.smartScore);
@@ -171,10 +182,10 @@ export function App({ aiEnabled }: { aiEnabled: boolean }) {
       (n < 3 ? first : rest).push(t);
     }
     return [...first, ...rest];
-  }, [res, sort]);
+  }, [res, sort, scope]);
 
   const dealCount = useMemo(() => res?.trips.filter((t) => t.deal).length ?? 0, [res]);
-  const tripById = useMemo(() => new Map(res?.trips.map((t) => [t.id, t]) ?? []), [res]);
+  const tripById = useMemo(() => new Map(res?.trips.map((t) => [t.id, scope === "flights" ? flightsOnly(t) : t]) ?? []), [res, scope]);
   const selected = openTrip ? tripById.get(openTrip) : undefined;
   const closeTrip = useCallback(() => setOpenTrip(null), []);
   const showMap = (res?.destinations.length ?? 0) > 1;
@@ -346,7 +357,13 @@ export function App({ aiEnabled }: { aiEnabled: boolean }) {
                   </div>
                 )}
               </div>
-              {tab === "trips" && <Compromises items={res.compromises} onOpen={setOpenTrip} />}
+              {tab === "trips" && (
+                <div className="seg" role="group" aria-label="What to include">
+                  <button aria-pressed={scope === "trip"} onClick={() => setScope("trip")}>Whole trip</button>
+                  <button aria-pressed={scope === "flights"} onClick={() => setScope("flights")}>Flights only</button>
+                </div>
+              )}
+              {tab === "trips" && scope === "trip" && <Compromises items={res.compromises} onOpen={setOpenTrip} />}
               {tab === "trips" && sort === "smart" && (
                 <p className="meta" style={{ margin: 0 }}>
                   Best value ranks by total price, but marks down 6am flights, long layovers, far-off airports and badly located stays.

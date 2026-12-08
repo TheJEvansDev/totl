@@ -5,6 +5,16 @@ function ddmm(date: string): string {
   return date.slice(8, 10) + date.slice(5, 7);
 }
 
+/**
+ * Google Flights opened on one route and date (one way unless `ret` is given),
+ * listing every airline and booking site selling it. Works for any airline,
+ * so it's the fallback when an airline's own link can't be pre-filled.
+ */
+export function googleFlightsUrl(from: string, to: string, depart: string, ret = ""): string {
+  const q = `Flights to ${to} from ${from} on ${depart}${ret ? ` returning ${ret}` : " one way"}`;
+  return `https://www.google.com/travel/flights?q=${encodeURIComponent(q)}&curr=GBP&hl=en-GB&gl=uk`;
+}
+
 /** Aviasales search link (Travelpayouts affiliate when a marker is set). */
 export function flightSearchUrl(
   origin: string,

@@ -67,6 +67,13 @@ The owner doesn't code: explain changes in plain British English, no em dashes.
   lookup gives places, cheapest dates and fares (Google's latest, labelled as
   such); tapping runs a live total-cost search for those dates. "I'm feeling
   lucky" flies to one of the 3 cheapest and opens its best trip.
+- Results have "Whole trip" / "Flights only" (`flightsOnly()` in customise.ts:
+  flight-kind costs only, stay set to none, deduped by flights).
+- Book buttons use each ticket's exact airports (`liveLegs`), with a Google
+  Flights link (`googleFlightsUrl`) for every ticket as the fallback.
+- Weather (`Weather.tsx`): Open-Meteo from the browser; forecast within 15
+  days, otherwise the same dates over the last 3 years, labelled "typical".
+  Free tier is non-commercial: needs their paid plan once the site earns money.
 - Customising a trip (`src/lib/customise.ts`): tapping an airport option or a
   stay alternative swaps it in without a new search. Relies on cost lines and
   penalties being tagged `kind: "flight" | "stay"`; keep tagging new ones.
@@ -82,7 +89,7 @@ The owner doesn't code: explain changes in plain British English, no em dashes.
 - `src/components/`: UI. `App.tsx` holds state; `Sheet.tsx` is the swipeable sheet;
   `SearchForm.tsx` is step-by-step (`Step`), folded after a search via `formKey`.
 - `src/lib/airlineSites.ts`: airline websites and Book buttons. Budget airlines
-  lead with "Book direct", full-service with "Compare booking sites". Only add a
+  lead with "Book direct", full-service with "Compare on Google Flights". Only add a
   pre-filled `search` link when its format is verified.
 - Stay type `none` = staying with friends/family or already booked: no stay costs.
 - Bags: `small` (under seat, free), `cabin` (overhead; budget airlines charge,

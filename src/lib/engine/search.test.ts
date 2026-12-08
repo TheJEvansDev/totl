@@ -734,3 +734,18 @@ test("Booking.com stays include charges paid at the property, skip hostels, and 
     globalThis.fetch = realFetch;
   }
 });
+
+test("flights-only view drops the stay and keeps every flight cost", async () => {
+  const { flightsOnly, flightCost } = await import("../customise");
+  const parsed = parseRequest(request());
+  assert.ok(parsed.ok);
+  const res = await runSearch(parsed.value, providers);
+  const t = res.trips[0];
+  const f = flightsOnly(t);
+  assert.equal(f.total, Math.round(flightCost(t)));
+  assert.ok(f.total < t.total);
+  assert.ok(f.costs.every((c) => c.kind === "flight"));
+  assert.equal(f.stay.source, "none");
+  assert.equal(f.stayAlternatives.length, 0);
+  assert.ok(f.flightsOnly);
+});

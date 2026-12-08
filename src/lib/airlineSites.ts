@@ -40,12 +40,25 @@ export const AIRLINE_SITES: Record<string, AirlineSite> = {
       u.searchParams.set("children", String(q.children));
       u.searchParams.set("infants", "0");
       u.searchParams.set("dateOut", q.depart);
-      if (q.ret) u.searchParams.set("dateIn", q.ret);
+      // Ryanair's own links always carry dateIn, empty for one way, and a
+      // matching set of tp* fields; without them the page can open blank.
+      u.searchParams.set("dateIn", q.ret);
       u.searchParams.set("isConnectedFlight", "false");
-      u.searchParams.set("isReturn", q.ret ? "true" : "false");
       u.searchParams.set("discount", "0");
+      u.searchParams.set("promoCode", "");
+      u.searchParams.set("isReturn", q.ret ? "true" : "false");
       u.searchParams.set("originIata", q.from);
       u.searchParams.set("destinationIata", q.to);
+      u.searchParams.set("tpAdults", String(q.adults));
+      u.searchParams.set("tpTeens", "0");
+      u.searchParams.set("tpChildren", String(q.children));
+      u.searchParams.set("tpInfants", "0");
+      u.searchParams.set("tpStartDate", q.depart);
+      u.searchParams.set("tpEndDate", q.ret);
+      u.searchParams.set("tpDiscount", "0");
+      u.searchParams.set("tpPromoCode", "");
+      u.searchParams.set("tpOriginIata", q.from);
+      u.searchParams.set("tpDestinationIata", q.to);
       return u.toString();
     },
   },
@@ -133,13 +146,13 @@ export function bookingOptions(
 ): BookingOption[] {
   const site = AIRLINE_SITES[airline];
   const compare: BookingOption = {
-    label: `Compare booking sites: ${routeText}`,
+    label: `Compare on Google Flights: ${routeText}`,
     url: comparisonUrl,
     note: site?.budget
-      ? "Booking sites often add fees for budget airlines. Only use this if it's cheaper at checkout."
-      : "Shows every site selling these flights. Sometimes cheaper than the airline itself.",
+      ? "Lists every site selling this flight. Booking sites often add fees for budget airlines, so check the final price."
+      : "Lists every site selling this flight. Sometimes cheaper than the airline itself.",
     primary: false,
-    sponsored: true,
+    sponsored: false,
   };
   if (!site) return [{ ...compare, primary: true, note: "Shows every site selling these flights, including the airline." }];
   const direct: BookingOption = {

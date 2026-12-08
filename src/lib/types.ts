@@ -224,6 +224,8 @@ export interface GroupLeg {
 
 export interface Trip {
   id: string;
+  /** Shown as flights only: the stay is left out of the cost and the page. */
+  flightsOnly?: boolean;
   destination: string; // city code
   depart: string;
   return: string;

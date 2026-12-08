@@ -492,3 +492,11 @@ html { transition: background-color 0.25s ease; }
 @media (prefers-reduced-transparency: reduce) {
   .globe-from, .globe-status { background: rgba(10, 16, 30, 0.92); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
+
+/* Weather on a trip */
+.weather { margin: 0 0 12px; display: grid; gap: 6px; }
+.weather-days { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.weather-day {
+  flex: 0 0 auto; min-width: 64px; display: grid; justify-items: center; gap: 2px; padding: 8px 6px;
+  border-radius: var(--radius-sm); background: var(--surface-2); font-size: 15px;
+}

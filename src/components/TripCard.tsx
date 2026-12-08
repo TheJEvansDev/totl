@@ -37,11 +37,12 @@ export function TripCard({ trip, rank, onOpen }: { trip: Trip; rank: number; onO
         <div className="trip-price">
           <div className="trip-total tabular">{money(trip.total)}</div>
           <div className="trip-pp tabular">
-            {trip.people > 1 ? `${money(trip.perPerson)} pp · ` : ""}all in
+            {trip.people > 1 ? `${money(trip.perPerson)} pp · ` : ""}
+            {trip.flightsOnly ? "flights, bags & airport travel" : "all in"}
           </div>
         </div>
       </div>
-      <div className="trip-why">{moneyText(trip.why)}</div>
+      {trip.why && <div className="trip-why">{moneyText(trip.why)}</div>}
       <div className="trip-line">
         <span>
           ✈ {outName === backName ? outName : `Out of ${outName}, home into ${backName}`}{via} · {airlineName(f.airline)}

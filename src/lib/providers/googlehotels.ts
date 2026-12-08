@@ -89,6 +89,9 @@ export function googleHotels(key: string): StayProvider {
         currency: "GBP",
         gl: "uk",
         hl: "en",
+        // Lowest price first: the default "relevance" order favours popular,
+        // pricier hotels, so the cheap ones never came back at all.
+        sort_by: "3",
       };
       if (children > 0) params.children_ages = Array.from({ length: children }, () => "8").join(",");
       const rating = ratingFilter(prefs.minRating);

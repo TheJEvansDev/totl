@@ -89,7 +89,7 @@ function buildStyle(theme: Theme, accent: string): StyleSpecification {
         type: "circle",
         source: "places",
         paint: {
-          "circle-radius": ["interpolate", ["linear"], ["zoom"], 1, ["case", ["get", "selected"], 8, 3.5], 6, ["case", ["get", "selected"], 10, 6]],
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 1, ["case", ["get", "selected"], 9, 5], 6, ["case", ["get", "selected"], 11, 7]],
           "circle-color": ["get", "color"],
           "circle-stroke-color": c.halo,
           "circle-stroke-width": ["case", ["get", "selected"], 3, 1.5],
@@ -233,17 +233,37 @@ export function Globe({
       };
       map.once("style.load", onStyle);
       map.once("load", onStyle);
-      const pick = (e: { features?: { properties?: Record<string, unknown> }[] }) => {
-        const code = e.features?.[0]?.properties?.code;
-        const p = latest.current.places.find((x) => x.code === code);
-        if (p) latest.current.onSelect(p);
+      // Generous tap targets: the nearest place within a finger's width
+      // (44px, Apple's minimum) of the tap counts, not just a hit on the dot.
+      const TAP = 22;
+      const nearest = (point: { x: number; y: number }) => {
+        const layers = ["place-dot", "place-price"].filter((l) => map.getLayer(l));
+        const found = map.queryRenderedFeatures(
+          [
+            [point.x - TAP, point.y - TAP],
+            [point.x + TAP, point.y + TAP],
+          ],
+          { layers },
+        );
+        let best: ExplorePlace | undefined;
+        let bestDist = Infinity;
+        for (const f of found) {
+          const p = latest.current.places.find((x) => x.code === f.properties?.code);
+          if (!p) continue;
+          const at = map.project([p.lon, p.lat]);
+          const d = Math.hypot(at.x - point.x, at.y - point.y);
+          if (d < bestDist) {
+            best = p;
+            bestDist = d;
+          }
+        }
+        return best;
       };
-      map.on("click", "place-dot", pick);
-      map.on("click", "place-price", pick);
-      for (const layer of ["place-dot", "place-price"]) {
-        map.on("mouseenter", layer, () => (map.getCanvas().style.cursor = "pointer"));
-        map.on("mouseleave", layer, () => (map.getCanvas().style.cursor = ""));
-      }
+      map.on("click", (e) => {
+        const p = nearest(e.point);
+        if (p) latest.current.onSelect(p);
+      });
+      map.on("mousemove", (e) => (map.getCanvas().style.cursor = nearest(e.point) ? "pointer" : ""));
       // A slow spin until the first touch, like a globe on a desk.
       if (!reducedMotion()) {
         let spinning = true;

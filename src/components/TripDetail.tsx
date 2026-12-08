@@ -9,9 +9,10 @@ import { airlineName } from "@/lib/data/destinations";
 import { useState } from "react";
 import { bookingOptions } from "@/lib/airlineSites";
 import { flightCost, optionCost, stayCost, swapFlights, swapStay } from "@/lib/customise";
-import { airbnbUrl, mapUrl } from "@/lib/links";
+import { airbnbUrl, googleFlightsUrl, mapUrl } from "@/lib/links";
 import type { Trip } from "@/lib/types";
 import { Sheet } from "./Sheet";
+import { Weather } from "./Weather";
 import { flagTone } from "./TripCard";
 
 function localMoney(amount: number, currency: string): string {
@@ -59,6 +60,7 @@ export function TripDetail({ trip: original, sample, adults, children, onClose }
       onClose={onClose}
     >
       {sample && <p className="notice notice-warn">Sample data: these prices are made up for testing.</p>}
+      {info && <Weather lat={info.lat} lon={info.lon} from={trip.depart} to={trip.return} />}
       {customised ? (
         <div className="notice notice-info custom-banner">
           <span>
@@ -72,11 +74,11 @@ export function TripDetail({ trip: original, sample, adults, children, onClose }
           </span>
           <button type="button" className="btn-link" onClick={() => setTrip(original)}>Back to our pick</button>
         </div>
-      ) : (
+      ) : trip.why ? (
         <div className="trip-why">{moneyText(trip.why)}</div>
-      )}
+      ) : null}
 
-      <h3>Total trip cost</h3>
+      <h3>{trip.flightsOnly ? "Flights, bags and airport travel" : "Total trip cost"}</h3>
       <table className="breakdown">
         <tbody>
           {trip.costs.map((c, i) => (
@@ -181,7 +183,9 @@ export function TripDetail({ trip: original, sample, adults, children, onClose }
       )}
 
       <h3>Accommodation</h3>
-      {trip.stay.source === "none" ? (
+      {trip.flightsOnly ? (
+        <p style={{ margin: 0 }}>Not included: you&apos;re seeing flights only. Switch to &quot;Whole trip&quot; to add the cheapest place to stay.</p>
+      ) : trip.stay.source === "none" ? (
         <p style={{ margin: 0 }}>Not included: you&apos;re staying with friends or family, or it&apos;s already booked.</p>
       ) : trip.stayEstimated ? (
         <p style={{ margin: 0 }}>
@@ -262,12 +266,17 @@ export function TripDetail({ trip: original, sample, adults, children, onClose }
         {trip.legs.map((leg) => {
           const f = leg.flight;
           const who = multi ? ` (${leg.groupId})` : "";
+          // Live tickets record their exact airports (e.g. Stansted, not "London"),
+          // which airline sites need to open the search filled in.
+          const [outLeg, backLeg] = f.liveLegs ?? [];
+          const out = { from: outLeg?.from ?? f.origin, to: outLeg?.to ?? f.destinationAirport };
+          const back = { from: backLeg?.from ?? f.destinationAirport, to: backLeg?.to ?? f.returnAirport };
           const tickets = f.returnBookingUrl
             ? [
-                { title: `Outbound${who}`, airline: f.airline, q: { from: f.origin, to: f.destinationAirport, depart: f.departDate, ret: "", adults, children }, url: f.bookingUrl, route: `${f.origin} → ${dest.name}` },
-                { title: `Return${who}`, airline: f.returnAirline, q: { from: f.destinationAirport, to: f.returnAirport, depart: f.returnDate, ret: "", adults, children }, url: f.returnBookingUrl, route: `${dest.name} → ${f.returnAirport}` },
+                { title: `Outbound${who}`, airline: f.airline, q: { ...out, depart: f.departDate, ret: "", adults, children }, url: googleFlightsUrl(out.from, out.to, f.departDate), route: `${out.from} → ${out.to}, ${shortDate(f.departDate)}` },
+                { title: `Return${who}`, airline: f.returnAirline, q: { ...back, depart: f.returnDate, ret: "", adults, children }, url: googleFlightsUrl(back.from, back.to, f.returnDate), route: `${back.from} → ${back.to}, ${shortDate(f.returnDate)}` },
               ]
-            : [{ title: `Flights${who}`, airline: f.airline, q: { from: f.origin, to: f.destinationAirport, depart: f.departDate, ret: f.returnDate, adults, children }, url: f.bookingUrl, route: `${f.origin} → ${dest.name}` }];
+            : [{ title: `Flights${who}`, airline: f.airline, q: { ...out, depart: f.departDate, ret: f.returnDate, adults, children }, url: googleFlightsUrl(out.from, out.to, f.departDate, f.returnDate), route: `${out.from} → ${out.to}` }];
           return (
             <div key={leg.groupId} className="book">
               {tickets.map((tk) => (

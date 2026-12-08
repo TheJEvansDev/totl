@@ -46,6 +46,28 @@ export function swapFlights(t: Trip, o: AirportOption): Trip {
   );
 }
 
+/**
+ * The same trip as flights only: flights, bags, getting to and from the
+ * airports and transfers, with the stay left out. For people who'll sort
+ * their own accommodation or just want to compare flights.
+ */
+export function flightsOnly(t: Trip): Trip {
+  return retotal(
+    {
+      ...t,
+      flightsOnly: true,
+      stay: { ...t.stay, id: "none", source: "none", name: "No accommodation", total: 0, freeCancellation: null },
+      stayEstimated: false,
+      stayAlternatives: [],
+      flags: t.flags.filter((f) => !STAY_FLAG.test(f)),
+      // The usual explanation compares whole-trip totals.
+      why: "",
+    },
+    t.costs.filter((c) => c.kind === "flight"),
+    t.penalties.filter((p) => p.kind === "flight"),
+  );
+}
+
 export function swapStay(t: Trip, a: StayAlternative): Trip {
   if (a.stay.id === t.stay.id) return t;
   const flights = t.costs.filter((c) => c.kind === "flight");
