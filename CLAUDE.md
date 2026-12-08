@@ -82,6 +82,12 @@ The owner doesn't code: explain changes in plain British English, no em dashes.
 - Costs: paid lookups go through `SharedCache` (memory + Next data cache, shared
   by all users) and are counted with `track()`/`withUsage()` (`src/lib/usage.ts`);
   each search logs `{event:"search", serpapi, firecrawl}` in Vercel logs.
+- Countries and regions as destinations: codes `country:ES` / `region:EU`
+  (`isArea`, `areaDestinations`, `REGIONS` in places.ts), offered by the
+  picker with `countries`; expanded in `destinationList`. Regions skip the
+  home country. Many destinations: live search ranks them with the radar.
+- Anywhere budgets can cover flights only (`budgetCovers: "flights"`); if
+  nothing is in budget the cheapest trips still show with a warning.
 - Customising a trip (`src/lib/customise.ts`): tapping an airport option or a
   stay alternative swaps it in without a new search. Relies on cost lines and
   penalties being tagged `kind: "flight" | "stay"`; keep tagging new ones.

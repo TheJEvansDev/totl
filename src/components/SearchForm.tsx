@@ -447,8 +447,9 @@ export function SearchForm({
             )}
             <PlacePicker
               label={cities.length ? "Add another place" : "Where do you want to go?"}
-              placeholder="City or airport, e.g. Lisbon or New York"
+              placeholder="City, country or region, e.g. Lisbon, Spain or Europe"
               cities
+              countries
               exclude={cities}
               onPick={(p) => onChange({ ...value, destination: { mode: "cities", cities: [...new Set([...cities, p.code])] } })}
             />

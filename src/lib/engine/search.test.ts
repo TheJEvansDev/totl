@@ -819,3 +819,21 @@ test("anywhere budgets: flights-only budgets count flights, and over-budget resu
   assert.ok(none.trips.length > 0, "still shows the cheapest trips");
   assert.match(none.meta.warnings.join(" "), /Nothing under .* for flights and a place to stay/);
 });
+
+test("search a whole country or region", async () => {
+  const { searchPlaces } = await import("../data/places");
+  assert.equal(searchPlaces("spain", { cities: true, countries: true })[0].code, "country:ES");
+  assert.equal(searchPlaces("europe", { cities: true, countries: true })[0].code, "region:EU");
+  const parsed = parseRequest(request({ groups: [{ homeAirport: "BRS", nearbyHours: 0, adults: 1 }], destination: { mode: "cities", cities: ["country:IT"] } }));
+  assert.ok(parsed.ok, "country codes pass validation");
+  const res = await runSearch(parsed.value, providers);
+  assert.ok(res.trips.length > 0);
+  assert.ok(res.trips.every((t) => getDestination(t.destination)?.countryCode === "IT"), "only Italian places");
+  assert.ok(new Set(res.trips.map((t) => t.destination)).size > 1, "more than one place compared");
+  assert.equal(res.places["country:IT"]?.name, "Italy");
+  // A region from the UK means abroad.
+  const eu = parseRequest(request({ groups: [{ homeAirport: "BRS", nearbyHours: 0, adults: 1 }], destination: { mode: "cities", cities: ["region:EU"] } }));
+  assert.ok(eu.ok);
+  const euRes = await runSearch(eu.value, providers);
+  assert.ok(euRes.trips.every((t) => getDestination(t.destination)?.countryCode !== "GB"));
+});

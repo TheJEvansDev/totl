@@ -1,7 +1,7 @@
 // Validates and normalises a search request from the browser.
 
 import { LIMITS } from "../config/penalties";
-import { getAirport, getDestination, popularDestinations } from "../data/places";
+import { areaDestinations, getAirport, getDestination, isArea, placeInfo, popularDestinations } from "../data/places";
 import { addDays, dayOfWeek, daysBetween, isValidDate, todayUK } from "../dates";
 import { weekendSundays } from "../weekends";
 import type { BackOption, LeaveOption, DateQuery, SearchRequest, TravellerGroup } from "../types";
@@ -62,7 +62,7 @@ export function parseRequest(raw: unknown): Parsed<SearchRequest> {
     };
   } else {
     const cities = Array.isArray(d.cities)
-      ? [...new Set(d.cities.map((c) => getDestination(String(c))?.code).filter((c): c is string => !!c))]
+      ? [...new Set(d.cities.map((c) => (isArea(String(c)) ? placeInfo(String(c))?.code : getDestination(String(c))?.code)).filter((c): c is string => !!c))]
       : [];
     if (cities.length === 0) return { ok: false, error: "Choose at least one destination, or search anywhere." };
     destination = { mode: "cities", cities: cities.slice(0, LIMITS.maxCities) };
@@ -227,7 +227,14 @@ export function expandDates(q: DateQuery): DatePlan {
 }
 
 export function destinationList(req: SearchRequest) {
-  if (req.destination.mode === "cities") return req.destination.cities.map((c) => getDestination(c)!).filter(Boolean);
+  if (req.destination.mode === "cities") {
+    // Countries and regions ("Spain", "Europe") expand into their main destinations.
+    const home = getAirport(req.groups[0].homeAirport);
+    const seen = new Set<string>();
+    return req.destination.cities
+      .flatMap((c) => (isArea(c) ? areaDestinations(c, home) : [getDestination(c)]))
+      .filter((d): d is NonNullable<typeof d> => !!d && !seen.has(d.code) && (seen.add(d.code), true));
+  }
   // "Anywhere": popular places within a sensible flying distance for the trip length.
   const d = req.dates;
   const nights = d.mode === "window" ? d.maxNights : d.mode === "weekends" ? 3 : daysBetween(d.depart, d.return);

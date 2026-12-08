@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { areaAirports, nearestAirport, placeInfo, searchPlaces } from "@/lib/data/places";
 
 // Airport and city search for the search form.
-//   ?q=bristol&cities=1   search by name or code
+//   ?q=bristol&cities=1   search by name or code (&countries=1 adds countries and regions)
 //   ?codes=BRS,LON        look up specific codes
 //   ?lat=..&lon=..        nearest airport
 //   ?expand=LON           every airport for a city or area (LON, BRS+)
@@ -18,7 +18,11 @@ export async function GET(req: Request) {
     return NextResponse.json({ results: areaAirports(expand.slice(0, 8)).map((c) => placeInfo(c)).filter(Boolean) }, { headers });
   }
   if (q) {
-    const results = searchPlaces(q.slice(0, 60), { cities: url.searchParams.get("cities") === "1", areas: url.searchParams.get("areas") === "1" });
+    const results = searchPlaces(q.slice(0, 60), {
+      cities: url.searchParams.get("cities") === "1",
+      areas: url.searchParams.get("areas") === "1",
+      countries: url.searchParams.get("countries") === "1",
+    });
     return NextResponse.json({ results }, { headers });
   }
   if (codes) {

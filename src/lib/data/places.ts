@@ -39,6 +39,7 @@ const CITY_OF: Record<string, string> = {
   CTA: "Catania", PMO: "Palermo", BRI: "Bari", BLQ: "Bologna", TRN: "Turin", GOA: "Genoa", SZG: "Salzburg", INN: "Innsbruck",
   GDN: "Gdańsk", WRO: "Wrocław", POZ: "Poznań", BUD: "Budapest", PRG: "Prague", SOF: "Sofia", OTP: "Bucharest", TIA: "Tirana",
   DBV: "Dubrovnik", SPU: "Split", ZAD: "Zadar", PUY: "Pula", TLL: "Tallinn", RIX: "Riga", VNO: "Vilnius", EIN: "Eindhoven",
+  EDI: "Edinburgh", GLA: "Glasgow", MAH: "Menorca", GOI: "Goa", FLR: "Florence", OLB: "Olbia", JTR: "Santorini", JMK: "Mykonos",
   RTM: "Rotterdam", CGN: "Cologne", DUS: "Düsseldorf", HAM: "Hamburg", MUC: "Munich", FRA: "Frankfurt", BER: "Berlin",
 };
 
@@ -271,7 +272,7 @@ export function nearestAirport(point: { lat: number; lon: number }): Airport {
 export interface PlaceInfo {
   code: string;
   /** "airport", "city" (a city with several airports) or "area" (an airport and its neighbours) */
-  type: "airport" | "city" | "area";
+  type: "airport" | "city" | "area" | "country" | "region";
   name: string;
   city: string;
   country: string;
@@ -281,7 +282,81 @@ export interface PlaceInfo {
   lon: number;
 }
 
+// ---- Countries and regions as destinations ("Spain", "Europe") ----
+
+export const REGIONS: Record<string, string> = {
+  EU: "Europe",
+  AS: "Asia",
+  AF: "Africa",
+  NA: "North America",
+  SA: "South America",
+  OC: "Australia and the Pacific",
+};
+
+/** "country:ES" or "region:EU" destination codes. */
+export const isArea = (code: string) => /^(country|region):[A-Z]{2}$/i.test(code);
+
+function middleOf(list: { lat: number; lon: number }[]) {
+  const mid = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+  return { lat: mid(list.map((x) => x.lat)), lon: mid(list.map((x) => x.lon)) };
+}
+
+function areaInfo(code: string): PlaceInfo | undefined {
+  const [kind, id] = [code.split(":")[0].toLowerCase(), code.split(":")[1].toUpperCase()];
+  const airports = WORLD.filter((w) => (kind === "country" ? w.countryCode === id : w.continent === id) && w.size === 3);
+  const name = kind === "country" ? COUNTRIES[id] : REGIONS[id];
+  if (!name || airports.length === 0) return undefined;
+  const { lat, lon } = middleOf(airports);
+  return {
+    code: `${kind}:${id}`,
+    type: kind === "country" ? "country" : "region",
+    name,
+    city: name,
+    country: kind === "country" ? name : "",
+    countryCode: kind === "country" ? id : "",
+    tz: airports[0].tz,
+    lat,
+    lon,
+  };
+}
+
+/**
+ * The places to search for a country or region: its main destinations,
+ * biggest airports first. Live searches then rank them by price (the
+ * calendar radar) and check the cheapest, which is how people find
+ * somewhere they hadn't thought of.
+ */
+export function areaDestinations(code: string, home?: { lat: number; lon: number; code: string }, limit = 15): Destination[] {
+  const [kind, id] = [code.split(":")[0].toLowerCase(), code.split(":")[1].toUpperCase()];
+  const seen = new Set<string>();
+  const out: Destination[] = [];
+  const homeCountry = home ? WORLD_BY_CODE.get(home.code)?.countryCode ?? (home.code.length === 3 ? getAirport(home.code)?.countryCode : undefined) : undefined;
+  const add = (d: Destination | undefined) => {
+    if (!d) return;
+    // Same place under two codes (Palma and Mallorca) counts once.
+    const key = destinationAirports(d.code)[0];
+    if (seen.has(key) || seen.has(d.code)) return;
+    if (home && (d.code === home.code || destinationAirports(d.code).includes(home.code))) return;
+    // A region means abroad: "Europe" from Bristol shouldn't suggest London.
+    if (kind === "region" && homeCountry && d.countryCode === homeCountry) return;
+    seen.add(key);
+    seen.add(d.code);
+    out.push(d);
+  };
+  if (kind === "country") {
+    // Popular places first, then the country's other big airports.
+    for (const d of POPULAR.map((c) => getDestination(c))) if (d?.countryCode === id) add(d);
+    for (const w of WORLD.filter((w) => w.countryCode === id).sort((a, b) => b.size - a.size)) add(getDestination(w.code));
+  } else {
+    const inRegion = (d: Destination) => WORLD_BY_CODE.get(destinationAirports(d.code)[0])?.continent === id;
+    const origin = home ?? { lat: 51.5, lon: -0.1, code: "" };
+    for (const d of popularDestinations(origin, 20000, 200)) if (inRegion(d)) add(d);
+  }
+  return out.slice(0, limit);
+}
+
 export function placeInfo(code: string): PlaceInfo | undefined {
+  if (isArea(code)) return areaInfo(code);
   const c = code.toUpperCase();
   const metro = METROS[c];
   if (metro && !WORLD_BY_CODE.has(c)) {
@@ -322,10 +397,21 @@ export function areaAirports(code: string): string[] {
 }
 
 /** Search airports and cities by code, city, airport name or country. */
-export function searchPlaces(query: string, opts: { cities: boolean; areas?: boolean; limit?: number }): PlaceInfo[] {
+export function searchPlaces(query: string, opts: { cities: boolean; areas?: boolean; countries?: boolean; limit?: number }): PlaceInfo[] {
   const q = norm(query.trim());
   if (q.length < 2) return [];
   const scored: { code: string; score: number }[] = [];
+  if (opts.countries) {
+    // Whole countries and regions, e.g. "Spain" or "Europe".
+    for (const [id, name] of Object.entries(REGIONS)) {
+      const n = norm(name);
+      if (n.startsWith(q) || (q.length >= 4 && n.includes(q))) scored.push({ code: `region:${id}`, score: 98 });
+    }
+    for (const [id, name] of Object.entries(COUNTRIES)) {
+      const n = norm(name);
+      if (n.startsWith(q) || (q.length >= 4 && n.includes(q))) scored.push({ code: `country:${id}`, score: n === q ? 99 : 95 });
+    }
+  }
   if (opts.cities) {
     for (const [code, m] of Object.entries(METROS)) {
       const n = norm(m.name);
