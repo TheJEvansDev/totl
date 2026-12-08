@@ -11,6 +11,7 @@ import { Compromises } from "./Compromises";
 import { Feedback } from "./Feedback";
 import { Heatmap } from "./Heatmap";
 import { flightsOnly } from "@/lib/customise";
+import { Alerts } from "./Alerts";
 import { Explore } from "./Explore";
 import { WeekendList } from "./WeekendList";
 import { defaultWeekends, describeWeekends } from "./WeekendPicker";
@@ -128,6 +129,8 @@ export function App({ aiEnabled }: { aiEnabled: boolean }) {
 
     const saved = loadSaved();
     setSaved(saved);
+    // A private alerts link (#alerts=...) opens straight into alerts.
+    if (/[#&]alerts=/.test(location.hash)) setIntent("alerts");
     const q = new URLSearchParams(location.search).get("q");
     const shared = q ? decodeSearch(q) : null;
     const codesOf = (r: SearchRequest) => [
@@ -292,6 +295,21 @@ export function App({ aiEnabled }: { aiEnabled: boolean }) {
           )}
           <span className="meta">Check the details below and change anything that&apos;s not right.</span>
         </div>
+      )}
+      {intent === "alerts" && (
+        <Alerts
+          home={req.groups[0].homeAirport}
+          onSearch={(from, destination, depart, ret) => {
+            const r: SearchRequest = {
+              ...req,
+              groups: [{ ...req.groups[0], homeAirport: from }, ...req.groups.slice(1)],
+              destination: { mode: "cities", cities: [destination] },
+              dates: { mode: "fixed", depart, return: ret },
+            };
+            setReq(r);
+            run(r);
+          }}
+        />
       )}
       {intent === "globe" && (
         <Explore

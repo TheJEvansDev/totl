@@ -88,6 +88,20 @@ The owner doesn't code: explain changes in plain British English, no em dashes.
   home country. Many destinations: live search ranks them with the radar.
 - Anywhere budgets can cover flights only (`budgetCovers: "flights"`); if
   nothing is in budget the cheapest trips still show with a warning.
+- Database: Supabase project "totl" (ref ocsmmzukznovstlcwmsw, eu-west-2).
+  Tables `usage_daily`, `alert_owners`, `alerts`, `fare_history`; RLS on with
+  NO policies and no grants to anon/authenticated: only the server touches
+  them, via `src/lib/db.ts` (PostgREST + `SUPABASE_SECRET_KEY`, server-only).
+  Never add a public key path or client-side Supabase.
+- Daily spend cap: `overDailyCap()` before live searches/explore, `addUsage()`
+  after (`DAILY_SERPAPI_CAP`, `DAILY_FIRECRAWL_CAP`).
+- Alerts (intent "alerts", `Alerts.tsx`, `/api/alerts`, `src/lib/alerts/`):
+  no accounts; a random 43-char key in the browser, only its SHA-256 stored
+  (`keys.ts`); private link `/#alerts=KEY` (fragment, never sent to servers).
+  Max 3 per key, `ALERTS_MAX_ACTIVE` overall. Daily check `/api/cron/alerts`
+  (vercel.json, 06:00 UTC, `CRON_SECRET`): routes not people (`budgetedFares`),
+  easyJet direct where it flies else the calendar, `ALERTS_DAILY_CREDITS` cap.
+  Alert prices are flights only and labelled by source. No email yet.
 - Customising a trip (`src/lib/customise.ts`): tapping an airport option or a
   stay alternative swaps it in without a new search. Relies on cost lines and
   penalties being tagged `kind: "flight" | "stay"`; keep tagging new ones.

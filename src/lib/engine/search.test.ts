@@ -837,3 +837,38 @@ test("search a whole country or region", async () => {
   const euRes = await runSearch(eu.value, providers);
   assert.ok(euRes.trips.every((t) => getDestination(t.destination)?.countryCode !== "GB"));
 });
+
+test("alerts: validated, cheapest dates found, each route fetched once within budget", async () => {
+  const { parseAlert, cheapestPair, bestFor, budgetedFares } = await import("../alerts/check");
+  const from = addDays(start, 0);
+  const to = addDays(start, 8);
+  const bad = parseAlert({ fromAirports: ["XXX"], destinations: ["BCN"], dateFrom: from, dateTo: to });
+  assert.equal(bad.ok, false);
+  const p = parseAlert({ fromAirports: ["BRS"], destinations: ["BCN", "LIS", "country:IT", "PRG"], dateFrom: from, dateTo: to, minNights: 2, maxNights: 3, maxPricePP: 120 });
+  assert.ok(p.ok);
+  assert.equal(p.value.destinations.length, 3, "at most 3 places");
+
+  const out = new Map([[addDays(from, 1), 30], [addDays(from, 2), 10]]);
+  const back = new Map([[addDays(from, 4), 15], [addDays(from, 5), 5]]);
+  const pair = cheapestPair(out, back, { ...p.value, minNights: 2, maxNights: 3 });
+  assert.deepEqual(pair, { depart: addDays(from, 2), ret: addDays(from, 5), price: 15 });
+
+  // Two alerts watching the same route: fetched once. A tiny budget stops new routes.
+  let fetches = 0;
+  const sources = {
+    serves: () => true,
+    easyjet: async () => (fetches++, new Map([[addDays(from, 2), 10], [addDays(from, 5), 5]])),
+    calendar: async () => new Map<string, number>(),
+  };
+  const { lookup, spent } = budgetedFares(sources, 4);
+  const one = { ...p.value, destinations: ["BCN"] };
+  const a = await bestFor(one, lookup);
+  const b = await bestFor(one, lookup);
+  assert.equal(fetches, 2, "BRS>BCN and BCN>BRS once each");
+  assert.equal(spent(), 2);
+  assert.ok(a && b && a.pricePP === 15 && a.source === "easyjet");
+  const far = await bestFor({ ...one, destinations: ["LIS"], fromAirports: ["LGW"] }, lookup);
+  assert.equal(far?.pricePP, 15, "fits the remaining budget");
+  const none = await bestFor({ ...one, destinations: ["PRG"], fromAirports: ["MAN"] }, lookup);
+  assert.equal(none, null, "out of budget: not checked this run");
+});

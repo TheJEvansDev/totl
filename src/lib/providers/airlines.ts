@@ -104,6 +104,21 @@ function easyjetRoute(key: string, from: string, to: string): Promise<EasyjetFar
   });
 }
 
+/** Whether easyJet flies between these two airports' cities (both on its network). */
+export function easyjetServes(from: string, to: string): boolean {
+  return EASYJET.has(from) && EASYJET.has(to);
+}
+
+/** easyJet's lowest one-way fare per date on a route, about a year ahead. 1 credit (shared cache). */
+export async function easyjetDailyLows(key: string, from: string, to: string): Promise<Map<string, number>> {
+  const lows = new Map<string, number>();
+  for (const f of await easyjetRoute(key, from, to)) {
+    const date = (f.departureDateTime ?? "").slice(0, 10);
+    if (date && f.outboundPrice && f.outboundPrice > 0) lows.set(date, Math.min(lows.get(date) ?? Infinity, f.outboundPrice));
+  }
+  return lows;
+}
+
 /** Fares straight from airlines for exact dates, merged into live searches. */
 export interface DirectAirlines {
   oneWays(q: LiveOneWayQuery, maxRoutes: number): Promise<OneWayFlight[]>;

@@ -526,3 +526,14 @@ html { transition: background-color 0.25s ease; }
 .weekend-price b { font-size: 1.25rem; letter-spacing: -0.02em; }
 .weekend-price .tag { margin-top: 4px; }
 @media (prefers-reduced-motion: reduce) { .choice:active, .weekend-row:active { transform: none; } }
+
+/* Annual leave alerts */
+.alerts { display: grid; gap: 12px; }
+.alerts-form { padding: 16px; display: grid; gap: 12px; }
+.alerts-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.alert-item { padding: 14px 16px; display: grid; gap: 8px; }
+.alert-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.alert-best { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.alert-price { display: grid; justify-items: end; gap: 2px; flex: none; }
+.alert-price b { font-size: 1.375rem; letter-spacing: -0.02em; }
+.alert-price b.good { color: var(--good); }
