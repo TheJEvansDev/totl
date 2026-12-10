@@ -108,6 +108,13 @@ The owner doesn't code: explain changes in plain British English, no em dashes.
 - Prices lead with flights: cost lines that might not apply (airport travel,
   transfers, day tickets) are `optional`; `priceParts()` splits flights /
   extras / stay for cards, the cost table and "Cheapest" in flights-only view.
+- Find my way home (intent "wayhome", `WayHome.tsx`, `/api/way-home`,
+  `src/lib/wayhome.ts`): from where they are, every airport reachable overland
+  within N hours (`airportsNear`, any country, same continent, no islands /
+  Ireland via `ACROSS_WATER`), one-way flights back to the home airport (live,
+  7 airports per lookup, plus easyJet direct), plus an estimated train/coach
+  leg (`overland()`, slower across borders). Saving shown vs flying from
+  within 40 km. Transit link is a Google Maps directions URL.
 - Customising a trip (`src/lib/customise.ts`): tapping an airport option or a
   stay alternative swaps it in without a new search. Relies on cost lines and
   penalties being tagged `kind: "flight" | "stay"`; keep tagging new ones.

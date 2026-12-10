@@ -255,6 +255,14 @@ export function nearbyAirports(start: { lat: number; lon: number }, countryCode:
   return list.sort((x, y) => x.h - y.h).map((x) => x.a);
 }
 
+/** Scheduled airports within a straight-line distance of a point, any country, nearest first. */
+export function airportsNear(point: { lat: number; lon: number }, maxKm: number): { airport: Airport; km: number }[] {
+  return WORLD.map((w) => ({ w, km: haversineKm(point, w) }))
+    .filter((x) => x.km <= maxKm)
+    .sort((a, b) => a.km - b.km)
+    .map((x) => ({ airport: getAirport(x.w.code)!, km: Math.round(x.km) }));
+}
+
 /** The nearest scheduled airport to a point. */
 export function nearestAirport(point: { lat: number; lon: number }): Airport {
   let best = WORLD[0];

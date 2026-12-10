@@ -13,6 +13,7 @@ import { Heatmap } from "./Heatmap";
 import { flightsOnly, priceParts } from "@/lib/customise";
 import { Alerts } from "./Alerts";
 import { Explore } from "./Explore";
+import { WayHome } from "./WayHome";
 import { WeekendList } from "./WeekendList";
 import { defaultWeekends, describeWeekends } from "./WeekendPicker";
 import { weekendSundays } from "@/lib/weekends";
@@ -312,6 +313,7 @@ export function App({ aiEnabled }: { aiEnabled: boolean }) {
           }}
         />
       )}
+      {intent === "wayhome" && <WayHome home={req.groups[0].homeAirport} />}
       {intent === "globe" && (
         <Explore
           home={req.groups[0].homeAirport}

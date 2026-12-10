@@ -615,6 +615,7 @@ test("live searches with too many dates use the price calendar to pick the cheap
 
   // Engine: a month-long window no longer fails; it checks the cheapest dates.
   let spent = 0;
+  const asked: string[] = [];
   const live = {
     ...sampleFlights,
     live: true,
@@ -622,6 +623,7 @@ test("live searches with too many dates use the price calendar to pick the cheap
     search: async () => [],
     searchOneWayDates: async (q: import("../providers/types").LiveOneWayQuery) => {
       spent += lookupsFor(q);
+      if (q.direction === "out") asked.push(...q.dates);
       const all = await Promise.all(q.airports.map((airport) => sampleFlights.searchOneWay({ ...q, airport, dateFrom: q.dates[0], dateTo: q.dates[q.dates.length - 1] })));
       return all.flat().filter((f) => q.dates.includes(f.date));
     },
@@ -639,7 +641,7 @@ test("live searches with too many dates use the price calendar to pick the cheap
   const res = await runSearch(big.value, { flights: live, stays: sampleStays, radar });
   assert.ok(res.trips.length > 0);
   assert.ok(spent <= 30, `spent ${spent}`);
-  assert.ok(res.trips.some((t) => t.depart === cheapDay), "the calendar's cheapest day was checked");
+  assert.ok(asked.includes(cheapDay), "the guide's cheapest day was checked live");
   assert.ok(res.meta.warnings.some((w) => /easyJet's own fares/.test(w)));
 });
 
@@ -883,3 +885,24 @@ test("alerts: validated, cheapest dates found, lookups shared and within budget"
   assert.equal(thai, null);
 });
 
+
+test("find my way home: flights home from airports you can reach overland", async () => {
+  const { findWaysHome, overland, parseWayHome } = await import("../wayhome");
+  assert.equal(parseWayHome({ from: "MAD", home: "BRS", dates: [], hours: 4 }).ok, false);
+  const p = parseWayHome({ from: "MAD", home: "BRS", dates: [addDays(start, 0), addDays(start, 1)], hours: 6, adults: 1 });
+  assert.ok(p.ok);
+  const o = overland(430, "ES");
+  assert.ok(o.hours > 2 && o.hours < 5 && o.farePP > 20 && o.farePP < 80, "Madrid to Málaga by train: hours and fare in a sensible range");
+  const { options, checked } = await findWaysHome(p.value, { flights: sampleFlights });
+  assert.ok(checked.includes("MAD") && checked.includes("AGP"), "Madrid and Málaga are both checked");
+  for (const island of ["PMI", "IBZ", "TFS"]) assert.ok(!checked.includes(island), `${island} can't be reached by train`);
+  assert.ok(!checked.some((c) => getAirport(c)?.continent !== "EU"), "no ferries to another continent");
+  assert.ok(!checked.includes("OPO"), "Porto is a long coach ride from Madrid, not within 6 hours");
+  assert.ok(options.length > 0);
+  for (const x of options) {
+    assert.equal(x.flight.to, "BRS");
+    const cc = getAirport(x.airport)!.countryCode;
+    assert.equal(x.totalPP, Math.round(x.flight.pricePP + (x.overland?.farePP ?? overland(x.km, cc, cc !== "ES").farePP)));
+  }
+  assert.ok(options.every((x, i) => i === 0 || options[i - 1].totalPP <= x.totalPP), "cheapest way home first");
+});

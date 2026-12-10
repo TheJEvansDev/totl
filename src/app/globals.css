@@ -543,3 +543,15 @@ html { transition: background-color 0.25s ease; }
 .trip-all-in { color: var(--muted); }
 .breakdown-head th { text-align: left; font-size: 13px; font-weight: 700; padding-top: 12px; }
 .breakdown .subtotal td { font-weight: 600; color: var(--text-2); border-bottom: 1px solid var(--border); }
+
+/* Find my way home */
+.wayhome { display: grid; gap: 12px; }
+.wayhome-form { padding: 16px; display: grid; gap: 12px; }
+.wayhome-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.wayhome-item { padding: 14px 16px; display: grid; gap: 10px; }
+.wayhome-best { border-color: var(--good); }
+.wayhome-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.wayhome-price { display: grid; justify-items: end; gap: 2px; flex: none; }
+.wayhome-price b { font-size: 1.375rem; letter-spacing: -0.02em; }
+.wayhome-parts { display: grid; gap: 4px; font-size: 14px; color: var(--text-2); }
+.wayhome-actions { display: flex; gap: 8px; flex-wrap: wrap; }
