@@ -7,6 +7,7 @@ import { airportName, cityName, place, tzOf } from "@/lib/client/places";
 import { currencyForCountry } from "@/lib/currency";
 import { airlineName } from "@/lib/data/destinations";
 import { useState } from "react";
+import { hm } from "@/lib/dates";
 import { bookingOptions } from "@/lib/airlineSites";
 import { flightCost, optionCost, priceParts, stayCost, swapFlights, swapStay } from "@/lib/customise";
 import { airbnbUrl, googleFlightsUrl, mapUrl } from "@/lib/links";
@@ -194,7 +195,7 @@ export function TripDetail({ trip: original, sample, adults, children, onClose }
                   </div>
                   <div className="meta">
                     {money(o.pricePerPerson)} pp flights · {o.groundNote}
-                    {o.extraHours > 0 ? ` · +${o.extraHours} hrs travel` : ""}
+                    {o.extraHours > 0 ? ` · +${hm(o.extraHours)} travel` : ""}
                   </div>
                   {o.flags.length > 0 && <div className="meta">{o.flags.join(" · ")}</div>}
                 </div>

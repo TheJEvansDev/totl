@@ -28,7 +28,7 @@ export interface WayHomeOption {
   airport: string;
   km: number;
   /** Getting from where they are to this airport. Estimates. */
-  overland: { hours: number; farePP: number } | null;
+  overland: { hours: number; farePP: number; ferry: boolean } | null;
   flight: {
     airline: string;
     from: string;
@@ -71,17 +71,22 @@ export function parseWayHome(raw: unknown): Parsed<WayHomeQuery> {
  * Train or coach between two places (estimates). Long trips are often on
  * fast trains, so speed rises with distance; fares follow the country's costs.
  */
-export function overland(km: number, countryCode: string, crossBorder = false): { hours: number; farePP: number } {
+export function overland(km: number, countryCode: string, crossBorder = false, ferry = false): { hours: number; farePP: number; ferry: boolean } {
   // Between countries it's usually a coach (fast cross-border trains are rare), plus time at the border.
-  const hours = km < 40 ? 0.75 : crossBorder ? 1.5 + km / 75 : 0.5 + km / (km > 250 ? 130 : 75);
+  let hours = km < 40 ? 0.75 : crossBorder ? 1.5 + km / 75 : 0.5 + km / (km > 250 ? 130 : 75);
   const perKm = [0, 0.15, 0.11, 0.08, 0.05][costTier(countryCode)];
-  const farePP = km < 40 ? [0, 18, 12, 6, 5][costTier(countryCode)] : Math.round(5 + km * perKm);
-  return { hours: Math.round(hours * 4) / 4, farePP };
+  let farePP = km < 40 ? [0, 18, 12, 6, 5][costTier(countryCode)] : Math.round(5 + km * perKm);
+  // A ferry crossing: time on board and waiting, and a typical foot-passenger fare.
+  if (ferry && km >= 40) {
+    hours += 2.5;
+    farePP += [0, 60, 45, 35, 20][costTier(countryCode)];
+  }
+  return { hours: Math.round(hours * 4) / 4, farePP, ferry: ferry && km >= 40 };
 }
 
 /**
- * Airports on islands (or across the Irish Sea): no train or bus from the
- * mainland, so they only count when you're already within 40 km of them.
+ * Airports on islands (or across the Irish Sea): reached from the mainland by
+ * ferry, so a crossing is added to the estimate unless you're already there.
  */
 const ACROSS_WATER = new Set(
   (
@@ -106,12 +111,11 @@ export async function findWaysHome(
     .filter(Boolean);
   const homeCodes = new Set(homes.map((a) => a.code));
   const hereContinent = (getAirport(q.from) ?? airportsNear(here, 80)[0]?.airport)?.continent;
+  // Islands, and other continents (Spain to Morocco), are a ferry away.
+  const needsFerry = (a: { code: string; continent: string }) => ACROSS_WATER.has(a.code) || (!!hereContinent && a.continent !== hereContinent);
   // Airports they could get to in time: biggest first, so the most flights are covered.
   const reachable = airportsNear(here, kmForHours(q.hours))
-    .filter(({ airport, km }) => !homeCodes.has(airport.code) && overland(km, airport.countryCode, airport.countryCode !== here.countryCode).hours <= q.hours)
-    .filter(({ airport, km }) => km < 40 || !ACROSS_WATER.has(airport.code))
-    // Same continent only: no ferries across to Morocco from Spain, for example.
-    .filter(({ airport, km }) => km < 40 || !hereContinent || airport.continent === hereContinent)
+    .filter(({ airport, km }) => !homeCodes.has(airport.code) && overland(km, airport.countryCode, airport.countryCode !== here.countryCode, needsFerry(airport)).hours <= q.hours)
     .sort((a, b) => (b.airport.size ?? 2) - (a.airport.size ?? 2) || a.km - b.km)
     .slice(0, WAY_HOME_LIMITS.maxAirports);
   const kmOf = new Map(reachable.map((r) => [r.airport.code, r.km]));
@@ -144,8 +148,9 @@ export async function findWaysHome(
     const from = f.liveLeg?.from ?? f.from;
     const km = kmOf.get(from);
     if (km === undefined) continue;
-    const fromCountry = getAirport(from)?.countryCode ?? here.countryCode;
-    const ground = overland(km, fromCountry, fromCountry !== here.countryCode);
+    const fromAirport = getAirport(from);
+    const fromCountry = fromAirport?.countryCode ?? here.countryCode;
+    const ground = overland(km, fromCountry, fromCountry !== here.countryCode, fromAirport ? needsFerry(fromAirport) : false);
     const totalPP = Math.round(f.price + ground.farePP);
     const cur = best.get(from);
     if (cur && cur.totalPP <= totalPP) continue;

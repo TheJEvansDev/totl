@@ -5,7 +5,7 @@ import { bookingOptions } from "@/lib/airlineSites";
 import { money, shortDate, time } from "@/lib/client/format";
 import { type PlaceInfo, airportName, cityName, place, remember } from "@/lib/client/places";
 import { airlineName } from "@/lib/data/destinations";
-import { addDays, todayUK } from "@/lib/dates";
+import { addDays, hm, todayUK } from "@/lib/dates";
 import { googleFlightsUrl } from "@/lib/links";
 import type { WayHomeOption } from "@/lib/wayhome";
 import { PlacePicker } from "./PlacePicker";
@@ -24,13 +24,7 @@ function transitLink(from: string, airport: string): string {
   return u.toString();
 }
 
-function hoursLabel(h: number): string {
-  const mins = Math.round(h * 60);
-  const hrs = Math.floor(mins / 60);
-  const rest = mins % 60;
-  if (hrs === 0) return `${rest} mins`;
-  return `${hrs} hr${hrs > 1 ? "s" : ""}${rest ? ` ${rest} mins` : ""}`;
-}
+const hoursLabel = hm;
 
 export function WayHome({ home }: { home: string }) {
   const t = todayUK();
@@ -110,7 +104,7 @@ export function WayHome({ home }: { home: string }) {
           </label>
         </div>
         <span className="sub-label">How far would you travel to an airport?</span>
-        <Seg label="Travel to an airport" value={hours} options={[[2, "2 hrs"], [4, "4 hrs"], [6, "6 hrs"], [8, "8 hrs"]]} onChange={setHours} />
+        <Seg label="Travel to an airport" value={hours} options={[[2, "2h"], [4, "4h"], [6, "6h"], [8, "8h"]]} onChange={setHours} />
         <button type="button" className="btn btn-primary" disabled={!from || !homeAirport || busy} onClick={search}>
           {busy ? "Checking every airport you could reach…" : "Find my way home"}
         </button>
@@ -155,7 +149,8 @@ export function WayHome({ home }: { home: string }) {
                     <span>✈ Flight {money(f.pricePP)}</span>
                     {o.overland ? (
                       <span>
-                        🚆 Train or bus from {cityName(from)}, about {money(o.overland.farePP)} and {hoursLabel(o.overland.hours)} (est.)
+                        {o.overland.ferry ? "⛴️" : "🚆"} {o.overland.ferry ? "Train or bus and a ferry" : "Train or bus"} from {cityName(from)}, about {money(o.overland.farePP)} and{" "}
+                        {hoursLabel(o.overland.hours)} (est.)
                       </span>
                     ) : (
                       <span>🚌 Local transfer to the airport</span>

@@ -447,7 +447,7 @@ test("can fly into a nearby airport (Girona or Reus for Barcelona) with the coac
   const option = res.trips.flatMap((t) => t.airportOptions).find((o) => o.leg.viaAirport)!;
   const coach = option.costs.find((c) => c.label.startsWith("Coach between"));
   assert.ok(coach && coach.amount > 0 && coach.estimated && coach.kind === "flight");
-  assert.ok(option.penalties.some((p) => p.label.includes("hrs each way")));
+  assert.ok(option.penalties.some((p) => /\d+h( \d+m)? each way/.test(p.label)));
   // Every trip has exactly one transfer line, tagged as part of the flights.
   for (const t of res.trips) {
     const transfers = t.costs.filter((c) => /^(Coach between|Airport transfers)/.test(c.label));
@@ -895,14 +895,17 @@ test("find my way home: flights home from airports you can reach overland", asyn
   assert.ok(o.hours > 2 && o.hours < 5 && o.farePP > 20 && o.farePP < 80, "Madrid to Málaga by train: hours and fare in a sensible range");
   const { options, checked } = await findWaysHome(p.value, { flights: sampleFlights });
   assert.ok(checked.includes("MAD") && checked.includes("AGP"), "Madrid and Málaga are both checked");
-  for (const island of ["PMI", "IBZ", "TFS"]) assert.ok(!checked.includes(island), `${island} can't be reached by train`);
-  assert.ok(!checked.some((c) => getAirport(c)?.continent !== "EU"), "no ferries to another continent");
+  // Islands count, with a ferry added to the estimate.
+  const palma = options.find((x) => x.airport === "PMI");
+  if (palma) assert.ok(palma.overland?.ferry, "Palma needs a ferry from Madrid");
+  assert.ok(overland(300, "ES", false, true).hours > overland(300, "ES").hours + 2);
   assert.ok(!checked.includes("OPO"), "Porto is a long coach ride from Madrid, not within 6 hours");
   assert.ok(options.length > 0);
   for (const x of options) {
     assert.equal(x.flight.to, "BRS");
     const cc = getAirport(x.airport)!.countryCode;
-    assert.equal(x.totalPP, Math.round(x.flight.pricePP + (x.overland?.farePP ?? overland(x.km, cc, cc !== "ES").farePP)));
+    if (x.overland) assert.equal(x.totalPP, Math.round(x.flight.pricePP + x.overland.farePP));
+    else assert.equal(x.totalPP, Math.round(x.flight.pricePP + overland(x.km, cc).farePP));
   }
   assert.ok(options.every((x, i) => i === 0 || options[i - 1].totalPP <= x.totalPP), "cheapest way home first");
 });

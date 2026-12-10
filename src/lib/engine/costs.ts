@@ -7,7 +7,7 @@ import { formatKm } from "../area";
 import { dayTicketFor, getAirport } from "../data/places";
 import type { Destination } from "../data/destinations";
 import { airlineName, cabinBagFee, checkedBagFee } from "../data/destinations";
-import { localHour } from "../dates";
+import { hm, localHour } from "../dates";
 import type { BagOption, FlightOption, Penalty, StayOption, TravellerGroup } from "../types";
 
 export interface Ground {
@@ -48,8 +48,8 @@ export function groundCost(group: TravellerGroup, outAirport: Airport, backAirpo
   if (outAirport.code !== backAirport.code) {
     // Different airports: you can't drive and park, so it's two one-way journeys.
     const back = access(group, backAirport);
-    const outNote = out.hours === 0 ? `Bus/train to ${outAirport.name}` : `Train to ${outAirport.name} (~${out.hours.toFixed(1)} hrs)`;
-    const backNote = back.hours === 0 ? `home from ${backAirport.name} by bus/train` : `home from ${backAirport.name} (~${back.hours.toFixed(1)} hrs)`;
+    const outNote = out.hours === 0 ? `Bus/train to ${outAirport.name}` : `Train to ${outAirport.name} (~${hm(out.hours)})`;
+    const backNote = back.hours === 0 ? `home from ${backAirport.name} by bus/train` : `home from ${backAirport.name} (~${hm(back.hours)})`;
     return { cost: out.oneWay + back.oneWay, note: `${outNote}, then ${backNote}`, extraOutHours: out.extraHours, extraBackHours: back.extraHours };
   }
 
@@ -63,7 +63,7 @@ export function groundCost(group: TravellerGroup, outAirport: Airport, backAirpo
   const rail = (8 + out.roadKm * 0.22) * people;
   const car = out.roadKm * 2 * 0.17 + parking;
   return rail <= car
-    ? { cost: rail, note: `Train to ${outAirport.name} and back (~${out.hours.toFixed(1)} hrs each way)`, extraOutHours: out.extraHours, extraBackHours: out.extraHours }
+    ? { cost: rail, note: `Train to ${outAirport.name} and back (~${hm(out.hours)} each way)`, extraOutHours: out.extraHours, extraBackHours: out.extraHours }
     : { cost: car, note: `Drive to ${outAirport.name} (~${Math.round(out.roadKm)} km) + ${days} days parking`, extraOutHours: out.extraHours, extraBackHours: out.extraHours };
 }
 
@@ -124,15 +124,15 @@ export function assessFlight(flight: FlightOption, dest: Destination, people: nu
     add("Self-transfer (separate tickets)", P.selfTransferPP * people);
     flags.push("Self-transfer: missed connection risk");
   }
-  if (ground.extraOutHours > 0.1) add(`Extra ${ground.extraOutHours.toFixed(1)} hrs getting to the airport`, ground.extraOutHours * P.extraTravelHourPP * people);
+  if (ground.extraOutHours > 0.1) add(`Extra ${hm(ground.extraOutHours)} getting to the airport`, ground.extraOutHours * P.extraTravelHourPP * people);
   if (ground.extraBackHours > 0.1)
-    add(`Extra ${ground.extraBackHours.toFixed(1)} hrs getting home`, ground.extraBackHours * P.extraTravelHourPP * P.returnTravelMultiplier * people);
+    add(`Extra ${hm(ground.extraBackHours)} getting home`, ground.extraBackHours * P.extraTravelHourPP * P.returnTravelMultiplier * people);
 
   // Time lost at the destination on the first and last days.
   const lostArrive = late(outArr) ? 12 : Math.max(0, outArr - P.arriveByHour);
   const lostLeave = Math.max(0, P.leaveAfterHour - retDep);
   const lost = lostArrive + lostLeave;
-  if (lost >= 1) add(`${Math.round(lost)} hrs less at the destination`, lost * P.lostDestinationHourPP * people);
+  if (lost >= 1) add(`${hm(lost)} less at the destination`, lost * P.lostDestinationHourPP * people);
 
   return { penalties, flags };
 }
@@ -159,7 +159,7 @@ export function assessStay(stay: StayOption, nights: number, people: number): Pe
   if (stay.centreMins !== null && stay.centreMins > P.centreFreeMins) {
     const hours = ((stay.centreMins - P.centreFreeMins) * 2 * nights) / 60;
     out.push({
-      label: `${formatKm(stay.centreKm ?? 0)} from the centre (~${Math.round((stay.centreMins * 2 * nights) / 60)} hrs travelling over the trip, est.)`,
+      label: `${formatKm(stay.centreKm ?? 0)} from the centre (~${hm((stay.centreMins * 2 * nights) / 60)} travelling over the trip, est.)`,
       amount: Math.round(hours * P.commuteHourPP * people),
     });
   }

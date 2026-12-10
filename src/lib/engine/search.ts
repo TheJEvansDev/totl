@@ -10,7 +10,7 @@ import type { Airport } from "../data/airports";
 import { destinationAirports, getAirport, getDestination, nearbyAirports, nearbyArrivalAirports } from "../data/places";
 import type { Destination } from "../data/destinations";
 import { airlineName } from "../data/destinations";
-import { addDays, dayName, dayOfWeek, daysBetween, localHour, todayUK } from "../dates";
+import { addDays, dayName, dayOfWeek, daysBetween, hm, localHour, todayUK } from "../dates";
 import { estimatedStay } from "../providers/estimate";
 import type { FlightProvider, StayProvider } from "../providers/types";
 import type {
@@ -98,13 +98,13 @@ function evaluateLeg(
     const arrival = getAirport(flight.destinationAirport)!;
     const coach = arrivalTransfer(alt.km);
     transfer = {
-      label: `Coach between ${arrival.name} airport and ${dest.name}, about ${coach.hours} hrs each way`,
+      label: `Coach between ${arrival.name} airport and ${dest.name}, about ${hm(coach.hours)} each way`,
       amount: coach.oneWayPP * 2 * people,
     };
     // Compared with a normal airport transfer of about half an hour.
     const extra = Math.max(0, coach.hours - 0.5);
     penalties.push({
-      label: `About ${coach.hours} hrs each way between ${arrival.name} and ${dest.name}`,
+      label: `About ${hm(coach.hours)} each way between ${arrival.name} and ${dest.name}`,
       amount: Math.round(extra * P.extraTravelHourPP * people * (1 + P.returnTravelMultiplier)),
     });
     flags.push(`Into ${arrival.name}, ${alt.km} km from ${dest.name}`);
@@ -255,7 +255,7 @@ function chooseStay(
     if (net >= 5) cons.push(`{£${Math.round(net)}} more`);
     if (o.centreKm !== null && o.centreKm <= P.walkableKm) pros.push("Walkable to the centre, no transport costs");
     if (o.centreKm !== null && o.centreMins !== null && o.centreKm > P.walkableKm) {
-      cons.push(`${formatKm(o.centreKm)} from the centre: about ${o.centreMins} mins each way by public transport (est.), ~${Math.round((o.centreMins * 2 * nights) / 60)} hrs over the trip`);
+      cons.push(`${formatKm(o.centreKm)} from the centre: about ${o.centreMins} mins each way by public transport (est.), ~${hm((o.centreMins * 2 * nights) / 60)} over the trip`);
       if (transport(o) > 0) cons.push(`Day tickets add about {£${transport(o)}}`);
     }
     if (o.centreKm !== null && o.centreKm > 4) cons.push("Outskirts: check the map and how late public transport runs before booking");
@@ -1038,7 +1038,7 @@ export function findCompromises(trips: Trip[], req: SearchRequest): Compromise[]
     const name = (c: string) => getAirport(c)?.name ?? c;
     out.push({
       label: airport.out === airport.back ? `Fly from ${name(airport.out)}` : `Fly out of ${name(airport.out)}, home into ${name(airport.back)}`,
-      detail: airport.extraHours > 0 ? `About ${airport.extraHours} hrs more travelling in total` : "Same dates and stay",
+      detail: airport.extraHours > 0 ? `About ${hm(airport.extraHours)} more travelling in total` : "Same dates and stay",
       saving: -airport.totalDelta,
       tripId: null,
     });

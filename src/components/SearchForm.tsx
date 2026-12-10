@@ -329,7 +329,7 @@ export function SearchForm({
           <Seg
             label="Nearby airports"
             value={g.nearbyHours}
-            options={[[0, "No"], [1, "1 hr"], [2, "2 hrs"], [3, "3 hrs"]]}
+            options={[[0, "No"], [1, "1h"], [2, "2h"], [3, "3h"]]}
             onChange={(n) => setGroup({ nearbyHours: n })}
           />
         </div>

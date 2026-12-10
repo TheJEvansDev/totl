@@ -91,3 +91,12 @@ export function localDate(iso: string, tz: string): string {
 export function hoursBetween(aIso: string, bIso: string): number {
   return (Date.parse(bIso) - Date.parse(aIso)) / 3_600_000;
 }
+
+/** Hours as "3h 45m", "45m" or "2h" (rounded to 5 minutes). */
+export function hm(hours: number): string {
+  const mins = Math.max(0, Math.round((hours * 60) / 5) * 5);
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  if (h === 0) return `${m}m`;
+  return m ? `${h}h ${m}m` : `${h}h`;
+}
