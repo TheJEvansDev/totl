@@ -13,6 +13,17 @@ const Globe = dynamic(() => import("./Globe").then((m) => m.Globe), {
   loading: () => <div className="globe globe-loading" aria-hidden="true" />,
 });
 
+/** Same keys as EXPLORE_REGIONS on the server (kept here so the browser doesn't load server code). */
+const REGIONS: Record<string, string> = {
+  everywhere: "Everywhere",
+  europe: "Europe",
+  asia: "Asia",
+  "north-america": "North America",
+  "south-america": "South America",
+  africa: "Africa",
+  oceania: "Oceania",
+};
+
 const monthFmt = new Intl.DateTimeFormat("en-GB", { month: "short" });
 
 /** "Any time" plus the next six months, as Google Explore's month numbers. */
@@ -43,6 +54,7 @@ export function Explore({
   busy: boolean;
 }) {
   const [length, setLength] = useState<TripLength>("weekend");
+  const [region, setRegion] = useState("everywhere");
   const [month, setMonth] = useState(0);
   const [places, setPlaces] = useState<ExplorePlace[]>([]);
   const [sample, setSample] = useState(false);
@@ -58,7 +70,7 @@ export function Explore({
     setLoading(true);
     setError("");
     setSelected(null);
-    fetch(`/api/explore?from=${encodeURIComponent(home)}&length=${length}&month=${month}`, { signal: ctrl.signal })
+    fetch(`/api/explore?from=${encodeURIComponent(home)}&length=${length}&month=${month}&region=${region}`, { signal: ctrl.signal })
       .then(async (res) => {
         const body = await res.json();
         if (!res.ok) throw new Error(body.error ?? "Couldn't load the globe.");
@@ -70,7 +82,7 @@ export function Explore({
       })
       .finally(() => setLoading(false));
     return () => ctrl.abort();
-  }, [home, length, month]);
+  }, [home, length, month, region]);
 
   const cheapest = useMemo(() => [...places].sort((a, b) => a.flightPrice - b.flightPrice), [places]);
 
@@ -95,7 +107,15 @@ export function Explore({
   return (
     <section className="explore" aria-label="Explore the globe">
       <div className="explore-controls">
-        <Seg label="Trip length" value={length} options={[["weekend", "Weekend"], ["week", "A week"]]} onChange={setLength} />
+        <Seg label="Trip length" value={length} options={[["weekend", "Weekend"], ["week", "A week"], ["fortnight", "2 weeks"]]} onChange={setLength} />
+        <label className="explore-month">
+          <span className="sr-only">Region</span>
+          <select className="input" value={region} onChange={(e) => setRegion(e.target.value)}>
+            {Object.entries(REGIONS).map(([v, t]) => (
+              <option key={v} value={v}>{t}</option>
+            ))}
+          </select>
+        </label>
         <label className="explore-month">
           <span className="sr-only">Month</span>
           <select className="input" value={month} onChange={(e) => setMonth(Number(e.target.value))}>

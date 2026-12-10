@@ -909,3 +909,31 @@ test("find my way home: flights home from airports you can reach overland", asyn
   }
   assert.ok(options.every((x, i) => i === 0 || options[i - 1].totalPP <= x.totalPP), "cheapest way home first");
 });
+
+test("way home: fly somewhere first, and from anywhere in the world", async () => {
+  const { findWaysHome, parseWayHome } = await import("../wayhome");
+  const { sampleExplore } = await import("../explore");
+  const explore = async (from: string, date: string) => sampleExplore({ from, length: "weekend", month: 0 }).map((p) => ({ ...p, depart: date, return: date }));
+  const day = addDays(start, 0);
+
+  const hop = parseWayHome({ mode: "hop", from: "BCN", home: "BRS", dates: [day], nights: [1, 2, 3] });
+  assert.ok(hop.ok);
+  const h = await findWaysHome(hop.value, { flights: sampleFlights, explore });
+  assert.ok(h.options.length > 0, "found somewhere to hop to");
+  for (const o of h.options) {
+    assert.ok(o.hop && o.hop.from === "BCN" && o.hop.date === day);
+    assert.ok(o.nights! >= 1 && o.nights! <= 3);
+    assert.equal(o.totalPP, Math.round(o.hop.pricePP + o.flight.pricePP));
+    assert.notEqual(getDestination(o.hop.to)?.countryCode, "GB", "not elsewhere in the home country");
+  }
+
+  const ev = parseWayHome({ mode: "everywhere", home: "BRS", dates: [day] });
+  assert.ok(ev.ok, "no 'where are you now' needed");
+  const e = await findWaysHome(ev.value, { flights: sampleFlights });
+  const continents = new Set(e.checked.map((c) => getAirport(c)?.continent));
+  assert.ok(continents.size >= 3, `checked places on ${continents.size} continents`);
+  assert.ok(e.checked.every((c) => getAirport(c)?.countryCode !== "GB"));
+
+  const asia = sampleExplore({ from: "BRS", length: "fortnight", month: 0, region: "asia" });
+  assert.ok(asia.length > 0 && asia.every((p) => getAirport(p.code)?.continent === "AS" || getDestination(p.code)), "Asia only");
+});

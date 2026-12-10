@@ -109,12 +109,18 @@ The owner doesn't code: explain changes in plain British English, no em dashes.
   transfers, day tickets) are `optional`; `priceParts()` splits flights /
   extras / stay for cards, the cost table and "Cheapest" in flights-only view.
 - Find my way home (intent "wayhome", `WayHome.tsx`, `/api/way-home`,
-  `src/lib/wayhome.ts`): from where they are, every airport reachable overland
-  within N hours (`airportsNear`, any country, same continent, no islands /
-  Ireland via `ACROSS_WATER`), one-way flights back to the home airport (live,
-  7 airports per lookup, plus easyJet direct), plus an estimated train/coach
-  leg (`overland()`, slower across borders). Saving shown vs flying from
-  within 40 km. Transit link is a Google Maps directions URL.
+  `src/lib/wayhome.ts`), three modes:
+  - nearby: every airport reachable overland within N hours (`airportsNear`,
+    any country), est. train/coach leg (`overland()`, slower across borders;
+    islands/other continents add a ferry estimate via `ACROSS_WATER`).
+  - hop: Google Explore one-way from here on a date (`exploreOneWay`, 1 lookup),
+    then flights home from the 14 cheapest places after 0-3 nights.
+  - everywhere: flights home from 28 popular places spread across continents.
+  Home-country places are skipped in hop/everywhere. Flights home: live,
+  7 airports per lookup, plus easyJet direct (`flightsHome`).
+- Globe regions (`EXPLORE_REGIONS`, Google kgmids) and "2 weeks"; "Everywhere"
+  = Google's mix + Asia + North America (3 lookups, cached an hour).
+- Times are shown with `hm()` from dates.ts ("3h 45m"), server text included.
 - Customising a trip (`src/lib/customise.ts`): tapping an airport option or a
   stay alternative swaps it in without a new search. Relies on cost lines and
   penalties being tagged `kind: "flight" | "stay"`; keep tagging new ones.
