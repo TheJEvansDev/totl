@@ -108,6 +108,12 @@ export interface FlightOption {
   liveLegs?: LiveLeg[];
   /** Usual price range for both tickets together, per person (from Google). */
   typical?: [number, number];
+  /** Home to a far-away departure hub before the main flight, and back again after. Included in the price. */
+  positionOut?: PositioningFlight;
+  /** With positioning flights: the main ticket's own departure / return arrival (outDepart/retArrive span the whole chain). */
+  mainOutDepart?: string;
+  mainRetArrive?: string;
+  positionBack?: PositioningFlight;
 }
 
 export interface StayOption {
@@ -147,6 +153,20 @@ export interface OneWayFlight {
   liveLeg?: LiveLeg;
   /** Google's usual price range for this route and date, per person. */
   typical?: [number, number];
+  /** Flying from (or home into) a far-away hub: the flight between home and the hub. */
+  positioning?: PositioningFlight;
+}
+
+/** A short flight to or from a far-away departure hub (Bristol to Amsterdam, for a flight on to Bangkok). A separate ticket. */
+export interface PositioningFlight {
+  from: string;
+  to: string;
+  date: string;
+  airline: string;
+  depart: string;
+  arrive: string;
+  price: number;
+  bookingUrl: string;
 }
 
 /** One live one-way ticket: the real airports, date and flight numbers. */

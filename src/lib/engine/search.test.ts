@@ -937,3 +937,45 @@ test("way home: fly somewhere first, and from anywhere in the world", async () =
   const asia = sampleExplore({ from: "BRS", length: "fortnight", month: 0, region: "asia" });
   assert.ok(asia.length > 0 && asia.every((p) => getAirport(p.code)?.continent === "AS" || getDestination(p.code)), "Asia only");
 });
+
+test("flying from a far-away hub adds a positioning flight from home, with time to connect", async () => {
+  const parsed = parseRequest(
+    request({
+      groups: [{ homeAirport: "BRS", extraAirports: ["AMS", "CDG", "FRA"], nearbyHours: 0, mixAirports: true, adults: 1, children: 0 }],
+      destination: { mode: "cities", cities: ["BKK"] },
+      dates: { mode: "window", from: start, to: addDays(start, 20), minNights: 7, maxNights: 10, weekendsOnly: false },
+      bags: "small",
+      stay: { type: "none", minRating: 7.5, maxCentreKm: 4 },
+    }),
+  );
+  assert.ok(parsed.ok);
+  const res = await runSearch(parsed.value, providers);
+  assert.ok(res.trips.length > 0);
+  const options = res.trips.flatMap((t) => t.airportOptions.map((o) => o.leg.flight).concat(t.legs.map((l) => l.flight)));
+  const positioned = options.filter((f) => f.positionOut || f.positionBack);
+  assert.ok(positioned.length > 0, "some options fly from a hub abroad");
+  for (const f of options) {
+    // Never left stranded at a foreign hub: every trip starts and ends at home.
+    assert.equal(f.origin, "BRS");
+    assert.equal(f.returnAirport, "BRS");
+  }
+  for (const f of positioned) {
+    if (f.positionOut) {
+      assert.equal(f.positionOut.from, "BRS");
+      assert.ok(Date.parse(f.mainOutDepart!) - Date.parse(f.positionOut.arrive) >= 3 * 3_600_000);
+      assert.ok(f.pricePerPerson > f.positionOut.price);
+    }
+    if (f.positionBack) {
+      assert.equal(f.positionBack.to, "BRS");
+      assert.ok(Date.parse(f.positionBack.depart) - Date.parse(f.mainRetArrive!) >= 3 * 3_600_000);
+    }
+  }
+});
+
+test("a country or region as a departure expands to its main airports", async () => {
+  const { areaAirports } = await import("../data/places");
+  const uk = areaAirports("country:GB");
+  assert.ok(uk.includes("LHR") && uk.includes("MAN") && uk.length <= 14);
+  const eu = areaAirports("region:EU");
+  assert.ok(eu.includes("AMS") && eu.includes("FRA"));
+});

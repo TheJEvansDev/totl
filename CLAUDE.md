@@ -48,6 +48,15 @@ The owner doesn't code: explain changes in plain British English, no em dashes.
 - Departure pickers accept cities ("LON" = all London airports) and areas
   ("MAN+" = an airport plus same-country airports within 90 km), expanded by
   `areaAirports()` via `/api/places?expand=`.
+- Flying from a country or region: the form adds `country:GB` / `region:EU`
+  as extra departure airports (`departureHubs`, `REGION_HUBS`, max 14). Home
+  stays home: one-ways from a far-away hub (`farHub`) get a live positioning
+  flight home↔hub (`withPositioning`, same day, ≥`positioningBufferHours`
+  to connect, ≤24h on the way back, `positioningDates` dates by cheapest).
+  Those lookups are reserved out of `liveLookups`. Trips carry
+  `positionOut`/`positionBack` and `mainOutDepart`/`mainRetArrive`; the
+  detail shows each ticket with its own Book button. Never shown on other
+  countries' booking sites (market check skips them).
 - The browser never loads the airport list: names come via `/api/places` and
   `places` in search responses (`src/lib/client/places.ts`).
 - Money is GBP on the server. Server text writes amounts as `{£123}`; the UI

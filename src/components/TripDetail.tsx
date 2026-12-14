@@ -142,32 +142,40 @@ export function TripDetail({ trip: original, sample, adults, children, onClose }
         return (
           <div key={leg.groupId}>
             {multi && <p style={{ fontWeight: 700, margin: "8px 0 0" }}>{leg.groupId}</p>}
-            <div className="flight">
-              <b>{time(f.outDepart, tzOf(f.origin))}</b>
-              <span>
-                {airport?.name} → {into} · {airlineName(f.airline)}
-                <br />
-                <span className="meta">
-                  {shortDate(f.departDate)} · {duration(f.outDepart, f.outArrive)} · {f.outStops === 0 ? "direct" : `${f.outStops} stop`}
-                </span>
-              </span>
-              <b>{time(f.outArrive, tz)}</b>
-            </div>
-            <div className="flight">
-              <b>{time(f.retDepart, tz)}</b>
-              <span>
-                {into} → {backAirport?.name} · {airlineName(f.returnAirline)}
-                <br />
-                <span className="meta">
-                  {shortDate(f.returnDate)} · {duration(f.retDepart, f.retArrive)} · {f.retStops === 0 ? "direct" : `${f.retStops} stop`}
-                </span>
-              </span>
-              <b>{time(f.retArrive, tzOf(f.returnAirport))}</b>
-            </div>
+            {/* Positioning flights (home to a far-away hub and back) are their own tickets. */}
+            {f.positionOut && (
+              <FlightRow
+                depart={time(f.positionOut.depart, tzOf(f.positionOut.from))}
+                arrive={time(f.positionOut.arrive, tzOf(f.positionOut.to))}
+                route={`${airportName(f.positionOut.from)} → ${airportName(f.positionOut.to)} · ${airlineName(f.positionOut.airline)}`}
+                meta={`${shortDate(f.positionOut.date)} · ${duration(f.positionOut.depart, f.positionOut.arrive)} · separate ticket, ${money(f.positionOut.price)} pp`}
+              />
+            )}
+            <FlightRow
+              depart={time(f.mainOutDepart ?? f.outDepart, tzOf(f.positionOut?.to ?? f.origin))}
+              arrive={time(f.outArrive, tz)}
+              route={`${airportName(f.positionOut?.to ?? f.origin)} → ${into} · ${airlineName(f.airline)}`}
+              meta={`${shortDate(f.departDate)} · ${duration(f.mainOutDepart ?? f.outDepart, f.outArrive)} · ${stopsText(f.outStops - (f.positionOut ? 1 : 0))}${f.positionOut ? ` · ${hm(hoursBetween(f.positionOut.arrive, f.mainOutDepart!))} to connect` : ""}`}
+            />
+            <FlightRow
+              depart={time(f.retDepart, tz)}
+              arrive={time(f.mainRetArrive ?? f.retArrive, tzOf(f.positionBack?.from ?? f.returnAirport))}
+              route={`${into} → ${airportName(f.positionBack?.from ?? f.returnAirport)} · ${airlineName(f.returnAirline)}`}
+              meta={`${shortDate(f.returnDate)} · ${duration(f.retDepart, f.mainRetArrive ?? f.retArrive)} · ${stopsText(f.retStops - (f.positionBack ? 1 : 0))}`}
+            />
+            {f.positionBack && (
+              <FlightRow
+                depart={time(f.positionBack.depart, tzOf(f.positionBack.from))}
+                arrive={time(f.positionBack.arrive, tzOf(f.positionBack.to))}
+                route={`${airportName(f.positionBack.from)} → ${airportName(f.positionBack.to)} · ${airlineName(f.positionBack.airline)}`}
+                meta={`${shortDate(f.positionBack.date)} · ${duration(f.positionBack.depart, f.positionBack.arrive)} · separate ticket, ${money(f.positionBack.price)} pp · ${hm(hoursBetween(f.mainRetArrive!, f.positionBack.depart))} to connect`}
+              />
+            )}
             <p className="fineprint">
               Local times. {f.source === "easyjet" ? "Live price from easyJet's own website." : f.source === "serpapi" || f.source === "firecrawl" ? "Live Google Flights price from when you searched." : f.seenHoursAgo !== null ? `Price seen ${f.seenHoursAgo} hours ago.` : "Cached price seen in the last 48 hours."}
               {f.seller ? ` Found on ${f.seller}.` : ""}
               {f.selfTransfer && " Self-transfer: separate tickets, so if the first flight is late the airline won't rebook you."}
+              {(f.positionOut || f.positionBack) && " We leave at least 3h between flights, but if you miss a connection the next airline owes you nothing. Travel insurance that covers missed connections is worth having."}
             </p>
           </div>
         );
@@ -182,7 +190,12 @@ export function TripDetail({ trip: original, sample, adults, children, onClose }
               const delta = Math.round(optionCost(o) - flightCost(trip));
               const name = airportName;
               const via = o.leg.viaAirport && airportName(o.leg.viaAirport);
-              const title = (o.out === o.back ? `${name(o.out)} return` : `Out of ${name(o.out)}, home into ${name(o.back)}`) + (via ? `, via ${via}` : "");
+              const of = o.leg.flight;
+              const hubs = [...new Set([of.positionOut?.to, of.positionBack?.from].filter(Boolean) as string[])];
+              const title =
+                (o.out === o.back ? `${name(o.out)} return` : `Out of ${name(o.out)}, home into ${name(o.back)}`) +
+                (hubs.length ? `, connecting in ${hubs.map(name).join(" and ")}` : "") +
+                (via ? `, via ${via}` : "");
               return (
                 <div
                   key={o.leg.flight.id}
@@ -297,12 +310,24 @@ export function TripDetail({ trip: original, sample, adults, children, onClose }
           const [outLeg, backLeg] = f.liveLegs ?? [];
           const out = { from: outLeg?.from ?? f.origin, to: outLeg?.to ?? f.destinationAirport };
           const back = { from: backLeg?.from ?? f.destinationAirport, to: backLeg?.to ?? f.returnAirport };
-          const tickets = f.returnBookingUrl
+          const position = (pf: NonNullable<typeof f.positionOut>, title: string) => ({
+            title: `${title}${who}`,
+            airline: pf.airline,
+            q: { from: pf.from, to: pf.to, depart: pf.date, ret: "", adults, children },
+            url: googleFlightsUrl(pf.from, pf.to, pf.date),
+            route: `${pf.from} → ${pf.to}, ${shortDate(pf.date)}`,
+          });
+          const main = f.returnBookingUrl
             ? [
                 { title: `Outbound${who}`, airline: f.airline, q: { ...out, depart: f.departDate, ret: "", adults, children }, url: googleFlightsUrl(out.from, out.to, f.departDate), route: `${out.from} → ${out.to}, ${shortDate(f.departDate)}` },
                 { title: `Return${who}`, airline: f.returnAirline, q: { ...back, depart: f.returnDate, ret: "", adults, children }, url: googleFlightsUrl(back.from, back.to, f.returnDate), route: `${back.from} → ${back.to}, ${shortDate(f.returnDate)}` },
               ]
             : [{ title: `Flights${who}`, airline: f.airline, q: { ...out, depart: f.departDate, ret: f.returnDate, adults, children }, url: googleFlightsUrl(out.from, out.to, f.departDate, f.returnDate), route: `${out.from} → ${out.to}` }];
+          const tickets = [
+            ...(f.positionOut ? [position(f.positionOut, "Flight to the hub")] : []),
+            ...main,
+            ...(f.positionBack ? [position(f.positionBack, "Flight home from the hub")] : []),
+          ];
           return (
             <div key={leg.groupId} className="book">
               {tickets.map((tk) => (
@@ -319,7 +344,7 @@ export function TripDetail({ trip: original, sample, adults, children, onClose }
                 </div>
               ))}
               {f.returnBookingUrl && (
-                <p className="fineprint" style={{ margin: 0 }}>Two separate one-way tickets: book both. If one flight changes, the other airline won&apos;t rebook you.</p>
+                <p className="fineprint" style={{ margin: 0 }}>{tickets.length === 2 ? "Two" : tickets.length === 3 ? "Three" : "Four"} separate one-way tickets: book them all. If one flight changes, the other airline won&apos;t rebook you.</p>
               )}
             </div>
           );
@@ -407,5 +432,27 @@ export function TripDetail({ trip: original, sample, adults, children, onClose }
         </>
       )}
     </Sheet>
+  );
+}
+
+function stopsText(n: number): string {
+  return n <= 0 ? "direct" : `${n} stop${n > 1 ? "s" : ""}`;
+}
+
+function hoursBetween(a: string, b: string): number {
+  return (Date.parse(b) - Date.parse(a)) / 3_600_000;
+}
+
+function FlightRow({ depart, arrive, route, meta }: { depart: string; arrive: string; route: string; meta: string }) {
+  return (
+    <div className="flight">
+      <b>{depart}</b>
+      <span>
+        {route}
+        <br />
+        <span className="meta">{meta}</span>
+      </span>
+      <b>{arrive}</b>
+    </div>
   );
 }

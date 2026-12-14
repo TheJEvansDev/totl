@@ -227,6 +227,7 @@ const POPULAR_SUN = new Set(
   "MIA MCO CUN PUJ MBJ BGI LPA ACE FUE IBZ MAH HER RHO CFU JTR DLM AYT BJV LCA PFO MLE CMB HKT DPS ZNZ FNC PDL CTA OLB SSH HRG TFS GOI".split(" "),
 );
 const POPULAR = [...DESTINATIONS.map((d) => d.code), ...POPULAR_CITY, ...POPULAR_SUN];
+const POPULAR_SET = new Set(POPULAR);
 
 /** Popular destinations within range of an origin, nearest first. */
 export function popularDestinations(origin: { lat: number; lon: number; code: string }, maxKm: number, limit = 40): Destination[] {
@@ -389,7 +390,36 @@ const AREA_KM = 90;
  * city (LON → LHR, LGW...), or an airport plus scheduled airports within
  * about 90 km in the same country ("BRS+" → Bristol, Cardiff, Exeter...).
  */
+/** The main departure hubs per region: big airports with lots of long-haul flights. */
+const REGION_HUBS: Record<string, string[]> = {
+  EU: "LHR CDG AMS FRA MUC MAD BCN FCO IST ZRH VIE CPH OSL ARN HEL DUB LIS BRU ATH WAW MXP DUS PRG BUD".split(" "),
+  AS: "DXB DOH AUH SIN BKK HKG KUL DEL BOM ICN NRT HND PVG PEK".split(" "),
+  NA: "JFK EWR LAX ORD ATL MIA SFO YYZ BOS IAD DFW SEA YVR MEX".split(" "),
+  SA: "GRU EZE BOG LIM SCL GIG".split(" "),
+  AF: "JNB CAI ADD NBO CMN CPT LOS ACC".split(" "),
+  OC: "SYD MEL BNE AKL PER".split(" "),
+};
+
+/** Big-city airports first: part of a multi-airport city, or a popular destination in its own right. */
+function hubRank(code: string): number {
+  return (METRO_OF.has(code) ? 2 : 0) + (POPULAR_SET.has(code) || POPULAR_SET.has(getDestination(code)?.code ?? "") ? 1 : 0);
+}
+
+/**
+ * Airports to fly from for a whole country or region ("country:GB", "region:EU").
+ * Regions use their hub list; countries their large airports, big cities first.
+ */
+export function departureHubs(code: string, limit = 14): string[] {
+  const [kind, id] = [code.split(":")[0].toLowerCase(), code.split(":")[1].toUpperCase()];
+  if (kind === "region") return (REGION_HUBS[id] ?? []).filter((c) => getAirport(c)).slice(0, limit);
+  return WORLD.filter((w) => w.countryCode === id && w.size === 3)
+    .sort((a, b) => hubRank(b.code) - hubRank(a.code) || a.code.localeCompare(b.code))
+    .slice(0, limit)
+    .map((w) => w.code);
+}
+
 export function areaAirports(code: string): string[] {
+  if (isArea(code)) return departureHubs(code);
   const c = code.toUpperCase();
   const metro = METROS[c.replace(/\+$/, "")];
   if (metro) return metro.airports.filter((a) => getAirport(a));

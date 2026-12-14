@@ -10,7 +10,7 @@ import type { Airport } from "../data/airports";
 import { destinationAirports, getAirport, getDestination, nearbyAirports, nearbyArrivalAirports } from "../data/places";
 import type { Destination } from "../data/destinations";
 import { airlineName } from "../data/destinations";
-import { addDays, dayName, dayOfWeek, daysBetween, hm, localHour, todayUK } from "../dates";
+import { addDays, dayName, dayOfWeek, daysBetween, hm, localDate, localHour, todayUK } from "../dates";
 import { estimatedStay } from "../providers/estimate";
 import type { FlightProvider, StayProvider } from "../providers/types";
 import type {
@@ -21,6 +21,7 @@ import type {
   FlightOption,
   MarketPrice,
   OneWayFlight,
+  PositioningFlight,
   GroupLeg,
   Heatmap,
   HeatCell,
@@ -139,7 +140,9 @@ function legCostLines(l: LegChoice, dest: Destination, multi: boolean): CostLine
   const who = multi ? ` (${l.leg.groupId})` : "";
   const to = destinationAirports(dest.code).includes(f.destinationAirport) ? dest.code : f.destinationAirport;
   const route =
-    f.returnAirport !== f.origin
+    f.positionOut || f.positionBack
+      ? `Flights ${[f.origin, f.positionOut?.to, to, f.positionBack?.from, f.returnAirport].filter(Boolean).join("–")}, ${2 + Number(!!f.positionOut) + Number(!!f.positionBack)} separate tickets`
+      : f.returnAirport !== f.origin
       ? `Flights ${f.origin}–${to}–${f.returnAirport}, two one-way tickets`
       : f.returnBookingUrl
         ? `Flights ${f.origin}–${to}, two one-way tickets`
@@ -377,6 +380,8 @@ export async function runSearch(
         if (!wantedPairs.has(`${f.departDate}|${f.returnDate}`)) continue;
         if (group.returnTo && f.returnAirport !== group.returnTo) continue;
         if (!timesOk(plan, f)) continue;
+        // From a far-away hub only with a positioning flight from home (see withPositioning).
+        if ((!f.positionOut && farHub(group, f.origin)) || (!f.positionBack && farHub(group, f.returnAirport))) continue;
         // Typical fares per destination, used to spot deals.
         if (gi === 0) routePrices.set(routeOf(f), [...(routePrices.get(routeOf(f)) ?? []), f.pricePerPerson]);
         const dest = getDestination(f.destination);
@@ -385,7 +390,7 @@ export async function runSearch(
         const key = `${f.destination}|${f.departDate}|${f.returnDate}`;
         const cur = best.get(key);
         const smartOf = (c: LegChoice) => c.cost + sum(c.penalties);
-        const combo = `${f.origin}>${altOf(f) ? f.destinationAirport : ""}>${f.returnAirport}`;
+        const combo = `${f.origin}${f.positionOut ? `~${f.positionOut.to}` : ""}>${altOf(f) ? f.destinationAirport : ""}>${f.positionBack ? `${f.positionBack.from}~` : ""}${f.returnAirport}`;
         if (!cur) best.set(key, { smart: choice, cheap: choice, combos: new Map([[combo, choice]]) });
         else {
           if (smartOf(choice) < smartOf(cur.smart)) cur.smart = choice;
@@ -623,6 +628,86 @@ export async function runSearch(
   };
 }
 
+/**
+ * A departure airport in another country that's not a quick trip from home
+ * (Amsterdam for someone in Bristol). Flying from there needs a positioning
+ * flight from home first.
+ */
+export function farHub(group: TravellerGroup, code: string): boolean {
+  const home = getAirport(group.homeAirport);
+  const a = getAirport(code);
+  if (!home || !a || a.countryCode === home.countryCode) return false;
+  return access(group, a).hours > 1.5;
+}
+
+/**
+ * Give one-way flights from (or home into) far-away hubs a live positioning
+ * flight between home and the hub, with time to spare between the separate
+ * tickets; options with no workable connection are dropped. One lookup per
+ * date covers every hub.
+ */
+async function withPositioning(
+  group: TravellerGroup,
+  outs: OneWayFlight[],
+  backs: OneWayFlight[],
+  provider: FlightProvider,
+): Promise<{ outs: OneWayFlight[]; backs: OneWayFlight[] }> {
+  const hubOf = (f: OneWayFlight, direction: "out" | "back") => (direction === "out" ? (f.liveLeg?.from ?? f.from) : (f.liveLeg?.to ?? f.to));
+  const farOuts = outs.filter((o) => farHub(group, hubOf(o, "out")));
+  const farBacks = backs.filter((b) => farHub(group, hubOf(b, "back")));
+  if (farOuts.length === 0 && farBacks.length === 0) return { outs, backs };
+  const home = getAirport(group.homeAirport)!;
+  const homeBack = getAirport(group.returnTo || group.homeAirport)!;
+  const buffer = LIMITS.positioningBufferHours * 3_600_000;
+  const cityOf = (code: string) => getDestination(code)?.code ?? code;
+  // The dates of the cheapest few far-away options, to keep lookups down.
+  const datesOf = (list: OneWayFlight[], date: (f: OneWayFlight) => string) => [
+    ...new Set([...list].sort((a, b) => a.price - b.price).map(date)),
+  ].slice(0, LIMITS.positioningDates);
+  const hubTz = (code: string) => getAirport(code)?.tz ?? "UTC";
+  const outDates = datesOf(farOuts, (o) => o.date);
+  // Home from the hub on the day the long-haul lands there.
+  const backDates = datesOf(farBacks, (b) => localDate(b.arrive, hubTz(hubOf(b, "back"))));
+  const hubs = (list: OneWayFlight[], direction: "out" | "back") =>
+    [...new Set(list.map((f) => cityOf(hubOf(f, direction))))].map((c) => getDestination(c)!).filter(Boolean).slice(0, 7);
+  const fetch = async (direction: "out" | "back", airport: Airport, dests: Destination[], dates: string[]) => {
+    if (dests.length === 0 || dates.length === 0) return [] as OneWayFlight[];
+    if (provider.searchOneWayDates) return provider.searchOneWayDates({ direction, airports: [airport], destinations: dests, dates, adults: group.adults, children: group.children });
+    const sorted = [...dates].sort();
+    const found = await provider.searchOneWay({ direction, airport, destinations: dests, dateFrom: sorted[0], dateTo: sorted[sorted.length - 1], adults: group.adults, children: group.children });
+    return found.filter((f) => dates.includes(f.date));
+  };
+  const [posOut, posBack] = await Promise.all([fetch("out", home, hubs(farOuts, "out"), outDates), fetch("back", homeBack, hubs(farBacks, "back"), backDates)]);
+  const toPositioning = (p: OneWayFlight, from: string, to: string): PositioningFlight => ({
+    from,
+    to,
+    date: p.date,
+    airline: p.airline,
+    depart: p.depart,
+    arrive: p.arrive,
+    price: p.price,
+    bookingUrl: p.bookingUrl,
+  });
+  const cheapest = (list: OneWayFlight[]) => list.reduce<OneWayFlight | null>((m, x) => (!m || x.price < m.price ? x : m), null);
+  const keepOuts = outs.flatMap((o) => {
+    const hub = hubOf(o, "out");
+    if (!farHub(group, hub)) return [o];
+    const p = cheapest(posOut.filter((x) => cityOf(x.to) === cityOf(hub) && x.date === o.date && Date.parse(x.arrive) + buffer <= Date.parse(o.depart)));
+    return p ? [{ ...o, positioning: toPositioning(p, p.liveLeg?.from ?? home.code, p.liveLeg?.to ?? hub) }] : [];
+  });
+  const keepBacks = backs.flatMap((b) => {
+    const hub = hubOf(b, "back");
+    if (!farHub(group, hub)) return [b];
+    const p = cheapest(
+      posBack.filter(
+        (x) => cityOf(x.from) === cityOf(hub) && Date.parse(x.depart) >= Date.parse(b.arrive) + buffer && Date.parse(x.depart) - Date.parse(b.arrive) <= 24 * 3_600_000,
+      ),
+    );
+    return p ? [{ ...b, positioning: toPositioning(p, p.liveLeg?.from ?? hub, p.liveLeg?.to ?? homeBack.code) }] : [];
+  });
+  return { outs: keepOuts, backs: keepBacks };
+}
+
 /** Whether a flight leaves late enough on a date with an hour rule (e.g. Friday from 17:00). */
 function hourOk(rules: Record<string, number> | undefined, date: string, departIso: string, tz: string | undefined): boolean {
   const after = rules?.[date];
@@ -755,9 +840,16 @@ async function mixedAirportTrips(
     const lookupsOf = (ps: string[][]) =>
       lookupsFor({ airports, destinations: dests, dates: [...new Set(ps.map((p) => p[0]))] }, per) +
       lookupsFor({ airports: homeBack, destinations: dests, dates: [...new Set(ps.map((p) => p[1]))] }, per);
+    // Flying from hubs abroad needs positioning flights from home: up to
+    // LIMITS.positioningDates lookups each way (one per date covers every hub,
+    // as lookupsFor counts it), kept back from this search's allowance.
+    const positioning = airports.some((a) => farHub(group, a.code))
+      ? lookupsFor({ airports: [airports[0]], destinations: dests.slice(0, 1), dates: Array.from({ length: LIMITS.positioningDates }, (_, i) => String(i)) }) * 2
+      : 0;
+    const cap = LIMITS.liveLookups - positioning;
     let pairs = [...wantedPairs].map((p) => p.split("|"));
     const all = pairs.length;
-    if (lookupsOf(pairs) > LIMITS.liveLookups && radar) {
+    if (lookupsOf(pairs) > cap && radar) {
       // Too many dates to check live: where easyJet flies, its own fares show
       // which dates are cheap, so check those first.
       const awayCodes = dests.map(mainAirport).slice(0, 3);
@@ -767,15 +859,15 @@ async function mixedAirportTrips(
         radar.cheapestByDate(awayCodes, [homeCode], until).catch(() => new Map<string, number>()),
       ]);
       if (outDays.size > 0 || backDays.size > 0) {
-        pairs = pickCheapPairs(pairs, outDays, backDays, lookupsOf, LIMITS.liveLookups);
+        pairs = pickCheapPairs(pairs, outDays, backDays, lookupsOf, cap);
         if (pairs.length < all) notes.push(`Checked the ${pairs.length} cheapest-looking of ${all} date combinations live, guided by easyJet's own fares.`);
       }
     }
-    if (lookupsOf(pairs) > LIMITS.liveLookups) {
+    if (lookupsOf(pairs) > cap) {
       // No guide to cheap dates: the weekend planner checks the soonest
       // weekends; other searches spread their checks across the dates.
       const ordered = plan.weekends ? pairs : spreadOut(pairs);
-      pairs = pickCheapPairs(ordered, new Map(), new Map(), lookupsOf, LIMITS.liveLookups);
+      pairs = pickCheapPairs(ordered, new Map(), new Map(), lookupsOf, cap);
       if (pairs.length < all) {
         notes.push(
           plan.weekends
@@ -787,9 +879,9 @@ async function mixedAirportTrips(
     const departs = [...new Set(pairs.map((p) => p[0]))].sort();
     const returns = [...new Set(pairs.map((p) => p[1]))].sort();
     const lookups = lookupsOf(pairs);
-    if (lookups > LIMITS.liveLookups) {
+    if (lookups > cap) {
       throw new SearchError(
-        `Live prices are checked one date at a time, and this search needs ${lookups} checks (the most is ${LIMITS.liveLookups}). Try fewer dates or fewer places.`,
+        `Live prices are checked one date at a time, and this search needs ${lookups} checks (the most is ${cap}). Try fewer dates or fewer places.`,
       );
     }
     const base = { destinations: dests, adults: group.adults, children: group.children };
@@ -821,10 +913,11 @@ async function mixedAirportTrips(
   const score = (f: OneWayFlight, direction: "out" | "back") => {
     const dest = getDestination(direction === "out" ? f.to : f.from)!;
     const airport = getAirport(direction === "out" ? f.from : f.to)!;
-    const a = access(group, airport);
+    // Via a far-away hub: getting to their home airport, plus the positioning flight.
+    const a = access(group, f.positioning ? getAirport(direction === "out" ? f.positioning.from : f.positioning.to)! : airport);
     const [depTz, arrTz] = direction === "out" ? [airport.tz, dest.tz] : [dest.tz, airport.tz];
     const arr = localHour(f.arrive, arrTz);
-    let s = f.price * people + a.oneWay + a.extraHours * P.extraTravelHourPP * people * (direction === "back" ? P.returnTravelMultiplier : 1);
+    let s = (f.price + (f.positioning?.price ?? 0)) * people + a.oneWay + a.extraHours * P.extraTravelHourPP * people * (direction === "back" ? P.returnTravelMultiplier : 1);
     if (localHour(f.depart, depTz) < P.earlyDepartureBeforeHour) s += P.earlyDeparturePP * people;
     if (arr >= P.lateArrivalFromHour || arr < 4) s += P.lateArrivalPP * people;
     return s + f.stops * P.perStopPP * people;
@@ -843,6 +936,9 @@ async function mixedAirportTrips(
   // "After work" and "Sunday evening" rules, before picking the best few per date.
   outs = outs.filter((o) => hourOk(plan.departAfter, o.date, o.depart, getAirport(o.liveLeg?.from ?? o.from)?.tz));
   backs = backs.filter((b) => hourOk(plan.returnAfter, b.date, b.depart, getAirport(b.liveLeg?.from ?? b.from)?.tz ?? getDestination(b.from)?.tz));
+  // Far-away hubs (Amsterdam, for someone in Bristol): add a live flight from
+  // home to the hub before, and back after, or drop that option.
+  ({ outs, backs } = await withPositioning(group, outs, backs, provider));
   const outMap = topByKey(outs, "out");
   const backMap = topByKey(backs, "back");
 
@@ -852,28 +948,36 @@ async function mixedAirportTrips(
     for (const dest of dests) {
       for (const { f: o } of outMap.get(`${dest.code}|${depart}`) ?? []) {
         for (const { f: b } of backMap.get(`${dest.code}|${ret}`) ?? []) {
+          const origin = o.positioning?.from ?? o.from;
+          const returnAirport = b.positioning?.to ?? b.to;
           // Unless they're happy to fly home elsewhere, both tickets use the same airport.
-          if (!group.mixAirports && o.from !== b.to) continue;
+          if (!group.mixAirports && origin !== returnAirport) continue;
+          const po = o.positioning;
+          const pb = b.positioning;
+          const gap = (a: string, z: string) => (Date.parse(z) - Date.parse(a)) / 60000;
           trips.push({
-            id: `mix-${o.id}-${b.id}`,
+            id: `mix-${o.id}-${b.id}${po ? `-p${po.date}${po.depart}` : ""}${pb ? `-q${pb.depart}` : ""}`,
             source: o.source,
-            origin: o.from,
-            returnAirport: b.to,
+            origin,
+            returnAirport,
             destination: dest.code,
             destinationAirport: dest.code,
             airline: o.airline,
             returnAirline: b.airline,
             departDate: depart,
             returnDate: ret,
-            outDepart: o.depart,
+            outDepart: po?.depart ?? o.depart,
             outArrive: o.arrive,
-            outStops: o.stops,
+            outStops: o.stops + (po ? 1 : 0),
             retDepart: b.depart,
-            retArrive: b.arrive,
-            retStops: b.stops,
-            maxLayoverMins: Math.round(Math.max(o.layoverMins, b.layoverMins)),
-            selfTransfer: false,
-            pricePerPerson: o.price + b.price,
+            retArrive: pb?.arrive ?? b.arrive,
+            retStops: b.stops + (pb ? 1 : 0),
+            maxLayoverMins: Math.round(Math.max(o.layoverMins, b.layoverMins, po ? gap(po.arrive, o.depart) : 0, pb ? gap(b.arrive, pb.depart) : 0)),
+            // Separate tickets: a late first flight won't be rebooked onto the next.
+            selfTransfer: !!(po || pb),
+            pricePerPerson: o.price + b.price + (po?.price ?? 0) + (pb?.price ?? 0),
+            ...(po ? { positionOut: po, mainOutDepart: o.depart } : {}),
+            ...(pb ? { positionBack: pb, mainRetArrive: b.arrive } : {}),
             bookingUrl: o.bookingUrl,
             returnBookingUrl: b.bookingUrl,
             seller: o.seller && o.seller === b.seller ? o.seller : null,
@@ -897,7 +1001,10 @@ async function checkBookingCountries(trips: Trip[], req: SearchRequest, provider
   const home = getAirport(req.groups[0].homeAirport)!;
   // Cached prices: return tickets only. Live prices: both one-way tickets,
   // re-checked for the top trip only, since every country costs two lookups.
-  const eligible = trips.filter((t) => t.legs.length === 1 && (provider.live ? t.legs[0].flight.liveLegs : !t.legs[0].flight.returnBookingUrl));
+  // Not via a positioning flight: its price is part of the total but wouldn't be re-checked.
+  const eligible = trips.filter(
+    (t) => t.legs.length === 1 && !t.legs[0].flight.positionOut && !t.legs[0].flight.positionBack && (provider.live ? t.legs[0].flight.liveLegs : !t.legs[0].flight.returnBookingUrl),
+  );
   const picked = new Map<string, Trip>();
   const lists = [[...eligible].sort((a, b) => a.smartScore - b.smartScore), ...(provider.live ? [] : [[...eligible].sort((a, b) => a.total - b.total)])];
   for (const list of lists) {

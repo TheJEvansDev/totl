@@ -179,6 +179,7 @@ export function SearchForm({
   const [locating, setLocating] = useState(false);
   const [locError, setLocError] = useState("");
   const [addingAirport, setAddingAirport] = useState(false);
+  const [showAllExtras, setShowAllExtras] = useState(false);
   const g = value.groups[0];
   const setGroup = (patch: Partial<typeof g>) => onChange({ ...value, groups: [{ ...g, ...patch }, ...value.groups.slice(1)] });
   const t = todayUK();
@@ -240,6 +241,15 @@ export function SearchForm({
   const anywhere = value.destination.mode === "anywhere" ? value.destination : { mode: "anywhere" as const, maxPerPerson: 300 };
   const windowTooLong = d.mode === "window" && daysBetween(d.from, d.to) > 45;
   const departAirports = [g.homeAirport, ...g.extraAirports].filter(Boolean);
+  const extrasShown = showAllExtras ? g.extraAirports.length : 6;
+  const homeCountry = g.homeAirport ? place(g.homeAirport)?.countryCode : undefined;
+  const homeCountryName = homeCountry === "GB" ? "the UK" : homeCountry ? (place(g.homeAirport)?.country ?? homeCountry) : "";
+
+  /** Add every main airport of a country or region ("country:GB", "region:EU") to fly from. */
+  async function addArea(code: string) {
+    const codes = await airportsFor({ code, type: code.startsWith("region") ? "region" : "country" } as PlaceInfo);
+    setGroup({ extraAirports: [...new Set([...g.extraAirports, ...codes])].filter((c) => c !== g.homeAirport).slice(0, 14) });
+  }
 
   // Step-by-step: one section open at a time; finished ones fold into a summary.
   const STEPS = 6;
@@ -258,7 +268,9 @@ export function SearchForm({
 
   const summaries = [
     g.homeAirport
-      ? [airportName(g.homeAirport), ...g.extraAirports.map(airportName)].join(", ") + (g.nearbyHours ? ` + airports within ${g.nearbyHours} hr${g.nearbyHours > 1 ? "s" : ""}` : "")
+      ? (g.extraAirports.length > 3
+          ? `${airportName(g.homeAirport)} + ${g.extraAirports.length} more airports`
+          : [airportName(g.homeAirport), ...g.extraAirports.map(airportName)].join(", ")) + (g.nearbyHours ? ` + airports within ${g.nearbyHours}h` : "")
       : "Not chosen yet",
     returnChoice === "best" ? "Best option, any of your airports" : returnChoice === "same" ? "The airport you fly out of" : g.returnTo ? `Into ${airportName(g.returnTo)}` : "Not chosen yet",
     value.destination.mode === "anywhere"
@@ -334,20 +346,46 @@ export function SearchForm({
           />
         </div>
 
+        {g.homeAirport && (
+          <div className="sub">
+            <span className="sub-label">Also fly from a whole country or region</span>
+            <div className="chips">
+              {homeCountry && (
+                <button type="button" className="chip" onClick={() => addArea(`country:${homeCountry}`)}>
+                  Anywhere in {homeCountryName}
+                </button>
+              )}
+              <button type="button" className="chip" onClick={() => addArea("region:EU")}>Europe&apos;s big hubs</button>
+            </div>
+            <p className="hint" style={{ margin: 0 }}>
+              Hubs abroad include a flight there from {airportName(g.homeAirport)} first, often cheaper for long-haul. Or add any country below.
+            </p>
+          </div>
+        )}
+
         {g.extraAirports.length > 0 && (
           <div className="pills">
-            {g.extraAirports.map((code) => (
+            {g.extraAirports.slice(0, extrasShown).map((code) => (
               <Pill key={code} code={code} onRemove={() => setGroup({ extraAirports: g.extraAirports.filter((c) => c !== code) })} />
             ))}
+            {g.extraAirports.length > extrasShown && (
+              <button type="button" className="btn-link" onClick={() => setShowAllExtras(true)}>
+                + {g.extraAirports.length - extrasShown} more
+              </button>
+            )}
+            {g.extraAirports.length > 2 && (
+              <button type="button" className="btn-link" onClick={() => setGroup({ extraAirports: [] })}>Clear all</button>
+            )}
           </div>
         )}
         {addingAirport ? (
           <PlacePicker
-            label="Add another airport or city to fly from"
-            placeholder="e.g. London Stansted, or London for all of them"
+            label="Add another airport, city, country or region to fly from"
+            placeholder="e.g. Stansted, London, Spain or Europe"
             exclude={departAirports}
             cities
             areas
+            countries
             autoFocus
             onPick={async (p) => {
               const codes = await airportsFor(p);

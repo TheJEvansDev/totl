@@ -58,9 +58,13 @@ export const LIMITS = {
   maxNights: 21,
   /** Weekend planner: how many weekends ahead it can look. */
   maxWeekends: 12,
+  /** Positioning flights to far-away hubs: least spare time between separate tickets, in hours. */
+  positioningBufferHours: 3,
+  /** Positioning lookups: most dates checked each way. */
+  positioningDates: 3,
   maxDatePairs: 400,
   maxFlexDays: 3,
-  maxAirportsPerGroup: 6,
+  maxAirportsPerGroup: 14,
   maxCities: 12,
   /** How many trips get real accommodation prices (the rest use estimates). */
   stayLookups: 16,

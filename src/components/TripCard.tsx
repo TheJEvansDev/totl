@@ -23,7 +23,8 @@ export function TripCard({ trip, rank, onOpen }: { trip: Trip; rank: number; onO
   const stops = f.outStops + f.retStops;
   const outName = airportName(f.origin);
   const backName = airportName(f.returnAirport);
-  const via = leg.viaAirport ? `, via ${airportName(leg.viaAirport)}` : "";
+  const hub = f.positionOut?.to ?? f.positionBack?.from;
+  const via = (hub ? `, connecting in ${airportName(hub)}` : "") + (leg.viaAirport ? `, via ${airportName(leg.viaAirport)}` : "");
   return (
     <button type="button" className="card trip" onClick={onOpen}>
       <div className="trip-top">

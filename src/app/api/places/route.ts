@@ -15,7 +15,7 @@ export async function GET(req: Request) {
   const headers = { "cache-control": "public, max-age=86400" };
   const expand = url.searchParams.get("expand");
   if (expand) {
-    return NextResponse.json({ results: areaAirports(expand.slice(0, 8)).map((c) => placeInfo(c)).filter(Boolean) }, { headers });
+    return NextResponse.json({ results: areaAirports(expand.slice(0, 16)).map((c) => placeInfo(c)).filter(Boolean) }, { headers });
   }
   if (q) {
     const results = searchPlaces(q.slice(0, 60), {
