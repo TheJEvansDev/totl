@@ -688,11 +688,13 @@ async function withPositioning(
     price: p.price,
     bookingUrl: p.bookingUrl,
   });
+  // The same airport, not just the same city: no dash from Orly to CDG between tickets.
+  const sameAirport = (a: string, hub: string) => a === hub || (!getAirport(a) && cityOf(a) === cityOf(hub));
   const cheapest = (list: OneWayFlight[]) => list.reduce<OneWayFlight | null>((m, x) => (!m || x.price < m.price ? x : m), null);
   const keepOuts = outs.flatMap((o) => {
     const hub = hubOf(o, "out");
     if (!farHub(group, hub)) return [o];
-    const p = cheapest(posOut.filter((x) => cityOf(x.to) === cityOf(hub) && x.date === o.date && Date.parse(x.arrive) + buffer <= Date.parse(o.depart)));
+    const p = cheapest(posOut.filter((x) => sameAirport(x.liveLeg?.to ?? x.to, hub) && x.date === o.date && Date.parse(x.arrive) + buffer <= Date.parse(o.depart)));
     return p ? [{ ...o, positioning: toPositioning(p, p.liveLeg?.from ?? home.code, p.liveLeg?.to ?? hub) }] : [];
   });
   const keepBacks = backs.flatMap((b) => {
@@ -700,7 +702,7 @@ async function withPositioning(
     if (!farHub(group, hub)) return [b];
     const p = cheapest(
       posBack.filter(
-        (x) => cityOf(x.from) === cityOf(hub) && Date.parse(x.depart) >= Date.parse(b.arrive) + buffer && Date.parse(x.depart) - Date.parse(b.arrive) <= 24 * 3_600_000,
+        (x) => sameAirport(x.liveLeg?.from ?? x.from, hub) && Date.parse(x.depart) >= Date.parse(b.arrive) + buffer && Date.parse(x.depart) - Date.parse(b.arrive) <= 24 * 3_600_000,
       ),
     );
     return p ? [{ ...b, positioning: toPositioning(p, p.liveLeg?.from ?? hub, p.liveLeg?.to ?? homeBack.code) }] : [];
